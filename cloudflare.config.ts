@@ -1,0 +1,51 @@
+import { bindings, defineConfig, triggers } from "cf/config";
+import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
+
+/**
+ * Placeholders that work for local development. After `cf d1 create`, replace them with the
+ * real database IDs (they aren't secret). Deploying with a placeholder fails.
+ */
+const DATABASE_IDS = {
+	demo: "00000000-0000-4000-8000-000000000001",
+	private: "00000000-0000-4000-8000-000000000002",
+};
+
+/**
+ * One codebase, two Workers:
+ *   - default / production / development: the public demo (fake data, read-only, no secrets)
+ *   - `--mode private`: the real app (Cloudflare Access + Plaid)
+ */
+export default defineConfig(({ mode }) => {
+	const isPrivate = mode === "private";
+	const name = isPrivate ? "financial-dashboard-private" : "financial-dashboard-demo";
+
+	return {
+		worker: {
+			name,
+			compatibilityDate: "2026-12-17",
+			entrypoint,
+			assets: {
+				notFoundHandling: "single-page-application",
+				// The private Worker authenticates every request, static files included.
+				runWorkerFirst: isPrivate ? true : ["/api/*"],
+			},
+			observability: { enabled: true, logs: { enabled: true } },
+			triggers: [triggers.scheduled({ schedule: "0 11 * * *" })],
+			env: {
+				APP_MODE: bindings.text(isPrivate ? "private" : "demo"),
+				APP_TIMEZONE: bindings.text("America/New_York"),
+				ASSETS: bindings.assets(),
+				DB: bindings.d1({ name, id: isPrivate ? DATABASE_IDS.private : DATABASE_IDS.demo }),
+				...(isPrivate && {
+					PLAID_ENV: bindings.text("sandbox"),
+					PLAID_CLIENT_ID: bindings.secret(),
+					PLAID_SECRET: bindings.secret(),
+					TOKEN_ENCRYPTION_KEY: bindings.secret(),
+					ACCESS_TEAM_DOMAIN: bindings.secret(),
+					ACCESS_AUD: bindings.secret(),
+					ACCESS_ALLOWED_EMAIL: bindings.secret(),
+				}),
+			},
+		},
+	};
+});

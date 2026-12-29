@@ -1,0 +1,16 @@
+INSERT INTO categories (id, name, kind, sort_order) VALUES
+	('income', 'Income', 'income', 0),
+	('interest', 'Interest & dividends', 'income', 1),
+	('housing', 'Housing', 'expense', 2),
+	('utilities', 'Utilities', 'expense', 3),
+	('groceries', 'Groceries', 'expense', 4),
+	('dining', 'Dining', 'expense', 5),
+	('transport', 'Transport', 'expense', 6),
+	('travel', 'Travel', 'expense', 7),
+	('shopping', 'Shopping', 'expense', 8),
+	('entertainment', 'Entertainment', 'expense', 9),
+	('health', 'Health', 'expense', 10),
+	('services', 'Services', 'expense', 11),
+	('fees', 'Fees & taxes', 'expense', 12),
+	('other', 'Uncategorized', 'expense', 13),
+	('transfer', 'Transfers', 'transfer', 14);
