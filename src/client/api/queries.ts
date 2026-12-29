@@ -9,6 +9,7 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
 	accountDto,
+	budgetDto,
 	cashFlowDto,
 	categoryDto,
 	connectionDto,
@@ -51,6 +52,7 @@ const keys = {
 	recurring: ["recurring"],
 	transactions: ["transactions"],
 	rules: ["rules"],
+	budgets: ["budgets"],
 	connections: ["connections"],
 } as const;
 
@@ -136,6 +138,11 @@ export const rulesQuery = queryOptions({
 	queryFn: ({ signal }) => request(z.array(ruleDto), "/rules", { signal }),
 });
 
+export const budgetsQuery = queryOptions({
+	queryKey: keys.budgets,
+	queryFn: ({ signal }) => request(z.array(budgetDto), "/budgets", { signal }),
+});
+
 export const connectionsQuery = queryOptions({
 	queryKey: keys.connections,
 	queryFn: ({ signal }) => request(z.array(connectionDto), "/connections", { signal }),
@@ -202,6 +209,27 @@ export function useDeleteRule() {
 			void client.invalidateQueries({ queryKey: keys.rules });
 			invalidateLedger(client);
 		},
+	);
+}
+
+/** Null removes the budget. If one fails, saving the same changes again is harmless. */
+export function useSaveBudgets() {
+	const client = useQueryClient();
+	return useWrite(
+		async (changes: Array<{ categoryId: string; amountCents: number | null }>) => {
+			try {
+				for (const { categoryId, amountCents } of changes) {
+					const path = `/budgets/${encodeURIComponent(categoryId)}`;
+					await (amountCents === null
+						? requestEmpty(path, { method: "DELETE" })
+						: request(budgetDto, path, { method: "PUT", body: { amountCents } }));
+				}
+			} finally {
+				// Even after a failure, because earlier changes were saved.
+				void client.invalidateQueries({ queryKey: keys.budgets });
+			}
+		},
+		() => {},
 	);
 }
 

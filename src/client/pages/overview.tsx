@@ -6,6 +6,7 @@ import { netWorthRange } from "../../shared/contract.ts";
 import type { NetWorthDto, NetWorthRange } from "../../shared/contract.ts";
 import {
 	accountsQuery,
+	budgetsQuery,
 	cashFlowQuery,
 	netWorthQuery,
 	recurringQuery,
@@ -30,6 +31,7 @@ import {
 } from "../components/ui.tsx";
 import { accountLabel, groupAccounts } from "../lib/accounts.ts";
 import type { AccountGroup } from "../lib/accounts.ts";
+import { isOverBudget, splitByBudget } from "../lib/budgets.ts";
 import {
 	daysBetween,
 	formatDate,
@@ -305,11 +307,14 @@ function SpendingPanel() {
 	const { today } = useMeta();
 	const month = today.slice(0, 7);
 	const query = useQuery(spendingQuery(month));
+	const { data: budgets = [] } = useQuery(budgetsQuery);
+	const { budgeted } = splitByBudget(query.data?.categories ?? [], budgets);
+	const over = budgeted.filter(isOverBudget).length;
 	return (
 		<Panel
 			flush
 			title="Spending by category"
-			description={`${formatDate(month, "monthLong")} so far`}
+			description={`${formatDate(month, "monthLong")} so far${over > 0 ? `, ${over} over budget` : ""}`}
 			actions={<MoreLink to="/spending">All categories</MoreLink>}
 		>
 			<QueryView

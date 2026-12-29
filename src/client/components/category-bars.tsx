@@ -1,17 +1,49 @@
 import { Link } from "react-router";
-import type { SpendingDto } from "../../shared/contract.ts";
+import type { ReactNode } from "react";
+import type { CategoryRow } from "../lib/budgets.ts";
 import { cx } from "../lib/cx.ts";
 import { formatMoney } from "../lib/format.ts";
 import { useCategories } from "./category-select.tsx";
 
-type CategoryRow = SpendingDto["categories"][number];
+export function ChangeText({ row }: { row: CategoryRow }) {
+	const difference = row.amountCents - row.previousCents;
+	return (
+		<span className="shrink-0">
+			{Math.abs(difference) < 50
+				? "No change"
+				: formatMoney(difference, { whole: true, sign: "always" })}
+			<span className="sr-only"> compared with the previous period</span>
+		</span>
+	);
+}
 
-function changeText({ amountCents, previousCents }: CategoryRow): string {
-	const difference = amountCents - previousCents;
-	if (Math.abs(difference) < 50) {
-		return "No change";
-	}
-	return formatMoney(difference, { whole: true, sign: "always" });
+/** A row that opens its category. */
+export function CategoryLink({
+	to,
+	selected,
+	className,
+	children,
+}: {
+	to: string;
+	/** Undefined where nothing can be selected. */
+	selected: boolean | undefined;
+	className: string;
+	children: ReactNode;
+}) {
+	return (
+		<Link
+			to={to}
+			preventScrollReset={selected !== undefined}
+			aria-current={selected || undefined}
+			className={cx(
+				"block px-4 hover:bg-hover",
+				className,
+				selected && "bg-accent-wash hover:bg-accent-wash",
+			)}
+		>
+			{children}
+		</Link>
+	);
 }
 
 function shareText(amountCents: number, totalCents: number): string {
@@ -44,15 +76,10 @@ export function CategoryBars({
 		<ul>
 			{rows.map((row) => (
 				<li key={row.categoryId}>
-					<Link
+					<CategoryLink
 						to={linkTo(row.categoryId)}
-						preventScrollReset={selectedId !== undefined}
-						aria-current={row.categoryId === selectedId || undefined}
-						className={cx(
-							"block px-4 hover:bg-hover",
-							detailed ? "py-2.5" : "py-2",
-							row.categoryId === selectedId && "bg-accent-wash hover:bg-accent-wash",
-						)}
+						selected={selectedId === undefined ? undefined : row.categoryId === selectedId}
+						className={detailed ? "py-2.5" : "py-2"}
 					>
 						<span
 							className={cx(
@@ -78,13 +105,10 @@ export function CategoryBars({
 									{shareText(row.amountCents, totalCents)}
 									{row.transactionCount} transaction{row.transactionCount === 1 ? "" : "s"}
 								</span>
-								<span className="shrink-0">
-									{changeText(row)}
-									<span className="sr-only"> compared with the previous period</span>
-								</span>
+								<ChangeText row={row} />
 							</span>
 						)}
-					</Link>
+					</CategoryLink>
 				</li>
 			))}
 		</ul>

@@ -1,12 +1,13 @@
 import { env } from "cloudflare:workers";
 import { and, count, eq, gt, like, ne, sum } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { connectionDto } from "../../src/shared/contract.ts";
+import { budgetDto, connectionDto } from "../../src/shared/contract.ts";
 import { app } from "../../src/worker/app.ts";
 import { createDb } from "../../src/worker/db/client.ts";
 import {
 	accounts,
 	balanceSnapshots,
+	budgets,
 	connections,
 	transactions,
 } from "../../src/worker/db/schema.ts";
@@ -54,6 +55,8 @@ describe("demo data", () => {
 	});
 
 	it("catches up after several days, settling what was pending", async () => {
+		// As if this demo had been filled before budgets existed.
+		await db.delete(budgets);
 		vi.useFakeTimers({ now: new Date("2027-01-20T11:00:00Z"), toFake: ["Date"] });
 		const before = await totals();
 		await worker.scheduled({ cron: "", scheduledTime: 0, noRetry() {} }, demo);
@@ -74,6 +77,9 @@ describe("demo data", () => {
 			.from(transactions)
 			.where(like(transactions.externalId, "removed:%"));
 		expect(leftovers?.n).toBe(0);
+
+		const res = await app.request("/api/budgets", {}, demo);
+		expect(budgetDto.array().parse(await res.json()).length).toBeGreaterThan(2);
 	});
 
 	it("keeps every balance equal to the first one plus the transactions since", async () => {

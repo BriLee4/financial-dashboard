@@ -2,9 +2,16 @@ import { and, asc, between, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { decodeBase64Url, encodeBase64Url } from "hono/utils/encode";
 import { CATEGORIES } from "../../shared/categories.ts";
-import { isoDate, ruleInput, transactionPatch, transactionsQuery } from "../../shared/contract.ts";
+import {
+	budgetInput,
+	isoDate,
+	ruleInput,
+	transactionPatch,
+	transactionsQuery,
+} from "../../shared/contract.ts";
 import type {
 	AccountDto,
+	BudgetDto,
 	CategoryDto,
 	RuleDto,
 	TransactionDto,
@@ -14,6 +21,7 @@ import { createDb } from "../db/client.ts";
 import type { Db } from "../db/client.ts";
 import {
 	accounts,
+	budgets,
 	categories,
 	categoryRules,
 	connections,
@@ -89,7 +97,7 @@ ledgerRoutes.patch("/transactions/:id", validate("json", transactionPatch), asyn
 	const id = c.req.param("id");
 	const patch = c.req.valid("json");
 	if (patch.categoryId) {
-		assertCategory(patch.categoryId);
+		findCategory(patch.categoryId);
 	}
 	const { categoryId = null, excluded = false } = patch;
 	const note = patch.note || null;
@@ -154,7 +162,7 @@ ledgerRoutes.get("/rules", async (c) => {
 ledgerRoutes.post("/rules", validate("json", ruleInput), async (c) => {
 	const db = createDb(c.env.DB);
 	const rule: RuleDto = { id: crypto.randomUUID(), ...c.req.valid("json") };
-	assertCategory(rule.categoryId);
+	findCategory(rule.categoryId);
 	await db.batch([
 		db.insert(categoryRules).values({ ...rule, createdAt: new Date().toISOString() }),
 		applyAllRulesStatement(db),
@@ -174,6 +182,35 @@ ledgerRoutes.delete("/rules/:id", async (c) => {
 	if (deleted.length === 0) {
 		throw new ApiError("not_found", "That rule no longer exists.");
 	}
+	return c.body(null, 204);
+});
+
+ledgerRoutes.get("/budgets", async (c) => {
+	const rows = await createDb(c.env.DB)
+		.select({ categoryId: budgets.categoryId, amountCents: budgets.amountCents })
+		.from(budgets)
+		.innerJoin(categories, eq(categories.id, budgets.categoryId))
+		.orderBy(asc(categories.sortOrder));
+	return c.json<Array<BudgetDto>>(rows);
+});
+
+ledgerRoutes.put("/budgets/:categoryId", validate("json", budgetInput), async (c) => {
+	const { amountCents } = c.req.valid("json");
+	const budget: BudgetDto = { categoryId: c.req.param("categoryId"), amountCents };
+	if (findCategory(budget.categoryId).kind !== "expense") {
+		throw new ApiError("bad_request", "Only spending categories can have a budget.");
+	}
+	await createDb(c.env.DB)
+		.insert(budgets)
+		.values(budget)
+		.onConflictDoUpdate({ target: budgets.categoryId, set: { amountCents } });
+	return c.json<BudgetDto>(budget);
+});
+
+ledgerRoutes.delete("/budgets/:categoryId", async (c) => {
+	await createDb(c.env.DB)
+		.delete(budgets)
+		.where(eq(budgets.categoryId, c.req.param("categoryId")));
 	return c.body(null, 204);
 });
 
@@ -209,10 +246,13 @@ function contains(
 	return sql`instr(lower(${column}), lower(${text})) > 0`;
 }
 
-function assertCategory(id: string): void {
-	if (!CATEGORIES.some((category) => category.id === id)) {
+/** Throws if there's no such category. */
+function findCategory(id: string): CategoryDto {
+	const category = CATEGORIES.find((candidate) => candidate.id === id);
+	if (!category) {
 		throw new ApiError("bad_request", "Unknown category.");
 	}
+	return category;
 }
 
 /** The cursor is the sort key of the last row returned. */

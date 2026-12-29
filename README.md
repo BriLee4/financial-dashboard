@@ -1,6 +1,6 @@
 # Financial Dashboard
 
-A personal finance dashboard that syncs bank accounts through Plaid and shows net worth, spending, cash flow and recurring bills. It runs on a single Cloudflare Worker, designed to fit the free plan.
+A personal finance dashboard that syncs bank accounts through Plaid and shows net worth, spending against budgets, cash flow and recurring bills. It runs on a single Cloudflare Worker, designed to fit the free plan.
 
 ![Overview page showing net worth, cash flow and spending by category](docs/images/overview-light.png)
 

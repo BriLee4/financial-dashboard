@@ -15,6 +15,13 @@
       "when": 1798555829995,
       "tag": "0001_seed_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798558027349,
+      "tag": "0002_budgets",
+      "breakpoints": true
     }
   ]
 }

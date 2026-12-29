@@ -1,6 +1,6 @@
 import { todayIn } from "../dates.ts";
 import { createDb } from "../db/client.ts";
-import { categoryRules, connections } from "../db/schema.ts";
+import { budgets, categoryRules, connections } from "../db/schema.ts";
 import { applyAllRulesStatement } from "../domain/rules.ts";
 import type { AppEnv } from "../env.ts";
 import { ApiError } from "../http.ts";
@@ -45,8 +45,19 @@ export async function ensureDemoData(env: AppEnv): Promise<void> {
 			await runBatch(db, [upsertSnapshots(db, demoBalanceHistory(oldest, today))]);
 		}
 	}
+	// Outside the seed, so a demo filled before budgets existed gets them too.
+	await db.insert(budgets).values(DEMO_BUDGETS).onConflictDoNothing();
 	checkedOn = today;
 }
+
+/** Most are kept in a typical month; dining and December's shopping often aren't. */
+const DEMO_BUDGETS = [
+	{ categoryId: "groceries", amountCents: 55_000 },
+	{ categoryId: "dining", amountCents: 50_000 },
+	{ categoryId: "transport", amountCents: 28_000 },
+	{ categoryId: "shopping", amountCents: 25_000 },
+	{ categoryId: "entertainment", amountCents: 8000 },
+];
 
 /** Examples that differ from the provider's own category, to show what rules do. */
 const DEMO_RULES = [

@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { isoMonth } from "../../shared/contract.ts";
 import type { CashFlowDto } from "../../shared/contract.ts";
-import { cashFlowQuery, spendingQuery, summaryQuery } from "../api/queries.ts";
+import { budgetsQuery, cashFlowQuery, spendingQuery, summaryQuery } from "../api/queries.ts";
+import { BudgetBars } from "../components/budget-bars.tsx";
+import { BudgetSheet } from "../components/budget-sheet.tsx";
 import { CategoryBars } from "../components/category-bars.tsx";
 import { useCategories } from "../components/category-select.tsx";
 import { useMeta } from "../components/meta.tsx";
 import { Comparison, Figure } from "../components/money.tsx";
 import { TransactionList } from "../components/transaction-list.tsx";
 import {
+	Button,
 	IconButton,
 	PageHeader,
 	Panel,
@@ -17,6 +21,7 @@ import {
 	Skeleton,
 	SkeletonRows,
 } from "../components/ui.tsx";
+import { splitByBudget } from "../lib/budgets.ts";
 import { cx } from "../lib/cx.ts";
 import { addMonths, formatDate, formatMoney, previousPeriodLabel } from "../lib/format.ts";
 
@@ -104,6 +109,82 @@ function TotalPanel({ month, onSelect }: { month: string; onSelect: (month: stri
 	);
 }
 
+function CategoryPanel({
+	month,
+	selectedId,
+	linkTo,
+}: {
+	month: string;
+	selectedId: string;
+	linkTo: (categoryId: string) => string;
+}) {
+	const { today } = useMeta();
+	const spending = useQuery(spendingQuery(month));
+	const budgets = useQuery(budgetsQuery);
+	const [editing, setEditing] = useState(false);
+	const skeleton = <SkeletonRows rows={9} className="px-4" />;
+
+	return (
+		<Panel
+			flush
+			title="By category"
+			description={`Change is from ${previousPeriodLabel(month, today)}`}
+			actions={
+				budgets.data && (
+					<Button onClick={() => setEditing(true)}>
+						{budgets.data.length > 0 ? "Edit budgets" : "Set budgets"}
+					</Button>
+				)
+			}
+		>
+			<QueryView query={budgets} skeleton={skeleton}>
+				{(amounts) => (
+					<QueryView
+						query={spending}
+						skeleton={skeleton}
+						empty={({ categories }) =>
+							categories.length + amounts.length === 0 &&
+							`No spending in ${formatDate(month, "monthLong")}.`
+						}
+					>
+						{({ categories, totalCents }) => {
+							const { budgeted, rest } = splitByBudget(categories, amounts);
+							return (
+								<>
+									{budgeted.length > 0 && (
+										<BudgetBars
+											rows={budgeted}
+											month={month}
+											today={today}
+											linkTo={linkTo}
+											selectedId={selectedId}
+										/>
+									)}
+									{budgeted.length > 0 && rest.length > 0 && (
+										<h3 className="border-t border-line px-4 pt-3 pb-1 text-xs font-medium text-ink-2">
+											No budget
+										</h3>
+									)}
+									<CategoryBars
+										detailed
+										rows={rest}
+										totalCents={totalCents}
+										selectedId={selectedId}
+										linkTo={linkTo}
+									/>
+								</>
+							);
+						}}
+					</QueryView>
+				)}
+			</QueryView>
+			{editing && budgets.data && (
+				<BudgetSheet budgets={budgets.data} onClose={() => setEditing(false)} />
+			)}
+		</Panel>
+	);
+}
+
 export function Component() {
 	const { today } = useMeta();
 	const { nameOf } = useCategories();
@@ -113,7 +194,6 @@ export function Component() {
 	const requested = isoMonth.safeParse(params.get("month"));
 	const month = requested.success && requested.data <= thisMonth ? requested.data : thisMonth;
 	const category = params.get("category") ?? "";
-	const query = useQuery(spendingQuery(month));
 
 	const search = (next: { month: string; category?: string }) => {
 		const result = new URLSearchParams();
@@ -156,29 +236,7 @@ export function Component() {
 					className={cx("flex min-w-0 flex-col gap-4 lg:col-span-2", category && "max-lg:hidden")}
 				>
 					<TotalPanel month={month} onSelect={selectMonth} />
-					<Panel
-						flush
-						title="By category"
-						description={`Change is from ${previousPeriodLabel(month, today)}`}
-					>
-						<QueryView
-							query={query}
-							skeleton={<SkeletonRows rows={9} className="px-4" />}
-							empty={({ categories }) =>
-								categories.length === 0 && `No spending in ${formatDate(month, "monthLong")}.`
-							}
-						>
-							{({ categories, totalCents }) => (
-								<CategoryBars
-									detailed
-									rows={categories}
-									totalCents={totalCents}
-									selectedId={category}
-									linkTo={href}
-								/>
-							)}
-						</QueryView>
-					</Panel>
+					<CategoryPanel month={month} selectedId={category} linkTo={href} />
 				</div>
 
 				<div className={cx("min-w-0 lg:col-span-3", !category && "max-lg:hidden")}>

@@ -178,6 +178,19 @@ export const ruleDto = ruleInput.extend({ id: z.string() });
 export type RuleDto = z.infer<typeof ruleDto>;
 
 /**
+ * GET /api/budgets, PUT /api/budgets/:categoryId (body: budgetInput, returns budgetDto),
+ * DELETE /api/budgets/:categoryId (204, also when there was none). One standing monthly amount per
+ * expense category; compare it with /api/spending for progress.
+ */
+export const budgetInput = z.object({
+	/** At most $1,000,000. */
+	amountCents: cents.positive().max(100_000_000),
+});
+export type BudgetInput = z.infer<typeof budgetInput>;
+export const budgetDto = budgetInput.extend({ categoryId: z.string() });
+export type BudgetDto = z.infer<typeof budgetDto>;
+
+/**
  * GET /api/connections; DELETE /api/connections/:id (204). Deleting revokes the bank's access first
  * and fails if it can't. `?force=true` deletes anyway, for a token that is unreadable or invalid.
  */
