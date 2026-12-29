@@ -2,8 +2,16 @@
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta
+			name="description"
+			content="Personal finance dashboard: net worth, spending, bills and transactions across every account."
+		/>
+		<meta name="theme-color" content="#ffffff" />
 		<title>Financial Dashboard</title>
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<!-- Blocking on purpose: sets the theme before first paint. The CSP forbids inline scripts. -->
+		<script src="/theme.js"></script>
 	</head>
 	<body>
 		<div id="root"></div>
