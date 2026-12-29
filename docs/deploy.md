@@ -78,6 +78,6 @@ The private app is deployed by hand, so GitHub never holds credentials for the W
 ## Plaid
 
 1. Start with `PLAID_ENV` set to `sandbox` in `cloudflare.config.ts` and your Sandbox secret. Plaid's test login is `user_good` / `pass_good`.
-2. In the Plaid dashboard, add the private app's URL as an allowed redirect URI. Banks that use OAuth, including Chase, Wells Fargo, Capital One and Schwab, need it.
+2. In the Plaid dashboard, add `https://<private app>/accounts` as an allowed redirect URI, put the same URL in `PLAID_REDIRECT_URI` in `cloudflare.config.ts` and deploy. Phones need it to return from a bank's own sign-in page; Chase, Wells Fargo, Capital One and Schwab all use one.
 3. When ready for real accounts, confirm the dashboard offers the free Trial plan. It allows 10 connections in total, and removing one does not free its slot. Then change `PLAID_ENV` to `production`, update `PLAID_SECRET` and deploy.
 4. Connect one bank first and check its balances and transactions before adding the others.

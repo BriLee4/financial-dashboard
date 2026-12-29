@@ -142,6 +142,8 @@ reportRoutes.get("/recurring", async (c) => {
 			and(
 				isCountable,
 				ne(categories.kind, "transfer"),
+				// Money back in a spending category is a refund, not income.
+				or(eq(categories.kind, "income"), lt(transactions.amountCents, 0)),
 				gte(transactions.date, shiftMonths(today, -14)),
 			),
 		)

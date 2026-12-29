@@ -13,5 +13,10 @@ export function getProvider(env: AppEnv, id: BankProvider["id"]): BankProvider {
 	if (!clientId || !secret || (environment !== "sandbox" && environment !== "production")) {
 		throw new ProviderError("fatal", "Plaid isn't configured.");
 	}
-	return createPlaidProvider({ environment, clientId, secret });
+	return createPlaidProvider({
+		environment,
+		clientId,
+		secret,
+		redirectUri: env.PLAID_REDIRECT_URI || null,
+	});
 }

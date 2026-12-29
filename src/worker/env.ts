@@ -5,6 +5,7 @@ export interface AppEnv {
 	ASSETS: Fetcher;
 	DB: D1Database;
 	PLAID_ENV?: "sandbox" | "production";
+	PLAID_REDIRECT_URI?: string;
 	PLAID_CLIENT_ID?: string;
 	PLAID_SECRET?: string;
 	/** Base64-encoded 32-byte AES-GCM key. */

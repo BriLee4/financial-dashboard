@@ -100,7 +100,13 @@ describe("detectRecurring", () => {
 			"2026-05-23": -11_790,
 			"2026-05-30": -6645,
 		});
-		expect(detect([...coffee, ...groceries], TODAY)).toEqual([]);
+		const fuel = series("Fuel stop", {
+			"2026-05-09": -4000,
+			"2026-05-16": -4400,
+			"2026-05-23": -3700,
+			"2026-05-30": -4100,
+		});
+		expect(detect([...coffee, ...groceries, ...fuel], TODAY)).toEqual([]);
 	});
 
 	it("finds a subscription among other purchases from the same merchant", () => {

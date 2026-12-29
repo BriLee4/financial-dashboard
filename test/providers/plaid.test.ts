@@ -7,6 +7,7 @@ const provider = createPlaidProvider({
 	environment: "sandbox",
 	clientId: "client-id",
 	secret: "plaid-secret-value",
+	redirectUri: "https://finance.example.com/accounts",
 });
 const TOKEN = "access-sandbox-token-value";
 
@@ -224,6 +225,7 @@ describe("Link", () => {
 		expect(calls[0]?.body).toMatchObject({
 			products: ["transactions"],
 			transactions: { days_requested: 730 },
+			redirect_uri: "https://finance.example.com/accounts",
 		});
 		expect(calls[1]?.body).toMatchObject({ products: ["investments"] });
 		expect(calls[1]?.body).not.toHaveProperty("transactions");

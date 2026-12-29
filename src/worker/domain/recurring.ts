@@ -90,11 +90,12 @@ function detectSeries(
 		return null;
 	}
 
-	// Pay and established bills vary. Frequent spending has to be steadier, or groceries would match.
-	const isVariable = last.amountCents > 0 || (cadence.days >= 30 && group.length >= 4);
+	// Pay and established bills vary. Weekly spending must be nearly fixed, or groceries and fuel match.
+	const isFrequent = cadence.days < 30;
+	const isVariable = last.amountCents > 0 || (!isFrequent && group.length >= 4);
 	const amounts = group.map((t) => t.amountCents);
 	const usual = median(amounts);
-	const tolerance = Math.abs(usual) * (isVariable ? 0.5 : 0.2);
+	const tolerance = Math.abs(usual) * (isVariable ? 0.5 : isFrequent ? 0.05 : 0.2);
 	if (!mostly(amounts, (amount) => Math.abs(amount - usual) <= tolerance)) {
 		return null;
 	}

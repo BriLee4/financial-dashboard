@@ -250,11 +250,12 @@ function entriesFor(
 	}
 
 	// A jacket that didn't fit, and its refund, every few months.
+	const jacketCents = 6140 + month * 250;
 	if (month % 3 === 2 && day === 8) {
-		buy("copper", "Fernhill Outfitters", "shopping", 8640);
+		buy("copper", "Fernhill Outfitters", "shopping", jacketCents);
 	}
 	if (month % 3 === 2 && day === 16) {
-		add("copper", "Fernhill Outfitters", "shopping", 8640);
+		add("copper", "Fernhill Outfitters", "shopping", jacketCents);
 	}
 
 	// A trip in May and another in October.

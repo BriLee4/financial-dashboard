@@ -13,6 +13,8 @@ export interface PlaidConfig {
 	environment: "sandbox" | "production";
 	clientId: string;
 	secret: string;
+	/** Must be registered with Plaid, which rejects any other. */
+	redirectUri: string | null;
 }
 
 // Only the fields we use. Zod drops the rest, so nothing else can leak further in.
@@ -287,6 +289,7 @@ export function createPlaidProvider(config: PlaidConfig): BankProvider {
 					country_codes: ["US"],
 					// Plaid asks for a stable ID without personal information. There is only one user.
 					user: { client_user_id: "owner" },
+					...(config.redirectUri && { redirect_uri: config.redirectUri }),
 					...(accessToken ? { access_token: accessToken } : newConnection),
 				},
 				z.object({ link_token: z.string() }),

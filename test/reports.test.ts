@@ -261,7 +261,7 @@ describe("GET /api/net-worth", () => {
 });
 
 describe("GET /api/recurring", () => {
-	it("detects from effective categories, without transfers or excluded rows", async () => {
+	it("detects from effective categories, without transfers, refunds or excluded rows", async () => {
 		await seedAccount("checking");
 		const dates = ["2026-01-05", "2026-02-05", "2026-03-05"];
 		await seedTransactions([
@@ -278,6 +278,12 @@ describe("GET /api/recurring", () => {
 				amount: -50_000,
 				merchant: "Card payment",
 				provider: "transfer" as const,
+			})),
+			...dates.map((date, i) => ({
+				id: `refund-${i}`,
+				date,
+				amount: 2500,
+				merchant: "Shoe shop",
 			})),
 			...dates.map((date, i) => ({
 				id: `gym-${i}`,
