@@ -1,4 +1,236 @@
+import { and, asc, between, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { decodeBase64Url, encodeBase64Url } from "hono/utils/encode";
+import { CATEGORIES } from "../../shared/categories.ts";
+import { isoDate, ruleInput, transactionPatch, transactionsQuery } from "../../shared/contract.ts";
+import type {
+	AccountDto,
+	CategoryDto,
+	RuleDto,
+	TransactionDto,
+	TransactionsPageDto,
+} from "../../shared/contract.ts";
+import { createDb } from "../db/client.ts";
+import type { Db } from "../db/client.ts";
+import {
+	accounts,
+	categories,
+	categoryRules,
+	connections,
+	transactionOverrides as overrides,
+	transactions,
+} from "../db/schema.ts";
+import { effectiveCategoryId, isExcluded } from "../domain/effective.ts";
+import { monthRange } from "../domain/periods.ts";
+import { applyAllRulesStatement } from "../domain/rules.ts";
 import type { HonoEnv } from "../env.ts";
+import { ApiError } from "../http.ts";
+import { validate } from "./validate.ts";
 
 export const ledgerRoutes = new Hono<HonoEnv>();
+
+ledgerRoutes.get("/accounts", async (c) => {
+	const rows = await createDb(c.env.DB)
+		.select({
+			id: accounts.id,
+			connectionId: accounts.connectionId,
+			institutionName: connections.institutionName,
+			name: accounts.name,
+			mask: accounts.mask,
+			type: accounts.type,
+			subtype: accounts.subtype,
+			currency: accounts.currency,
+			balanceCents: accounts.balanceCents,
+			availableCents: accounts.availableCents,
+		})
+		.from(accounts)
+		.innerJoin(connections, eq(connections.id, accounts.connectionId))
+		.orderBy(asc(connections.institutionName), asc(accounts.name), asc(accounts.id));
+	return c.json<Array<AccountDto>>(rows);
+});
+
+ledgerRoutes.get("/categories", async (c) => {
+	const rows = await createDb(c.env.DB)
+		.select({ id: categories.id, name: categories.name, kind: categories.kind })
+		.from(categories)
+		.orderBy(asc(categories.sortOrder));
+	return c.json<Array<CategoryDto>>(rows);
+});
+
+ledgerRoutes.get("/transactions", validate("query", transactionsQuery), async (c) => {
+	const { cursor, limit, accountId, categoryId, month, search } = c.req.valid("query");
+	const range = month && monthRange(month);
+
+	const rows = await selectTransactions(createDb(c.env.DB))
+		.where(
+			and(
+				cursor === undefined ? undefined : isAfterCursor(cursor),
+				accountId ? eq(transactions.accountId, accountId) : undefined,
+				categoryId ? eq(effectiveCategoryId, categoryId) : undefined,
+				range ? between(transactions.date, range.from, range.to) : undefined,
+				search
+					? or(contains(transactions.merchant, search), contains(transactions.description, search))
+					: undefined,
+			),
+		)
+		.orderBy(desc(transactions.date), desc(transactions.id))
+		.limit(limit + 1);
+
+	const items = rows.slice(0, limit);
+	const last = items.at(-1);
+	return c.json<TransactionsPageDto>({
+		items,
+		nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
+	});
+});
+
+ledgerRoutes.patch("/transactions/:id", validate("json", transactionPatch), async (c) => {
+	const db = createDb(c.env.DB);
+	const id = c.req.param("id");
+	const patch = c.req.valid("json");
+	if (patch.categoryId) {
+		assertCategory(patch.categoryId);
+	}
+	const { categoryId = null, excluded = false } = patch;
+	const note = patch.note || null;
+
+	const [, , [updated]] = await db.batch([
+		// Selecting from transactions makes this a no-op, not an error, if a sync just removed the row.
+		db
+			.insert(overrides)
+			.select(
+				db
+					.select({
+						transactionId: transactions.id,
+						categoryId: sql<string | null>`${categoryId}`.as("category_id"),
+						note: sql<string | null>`${note}`.as("note"),
+						excluded: sql<boolean>`${excluded ? 1 : 0}`.as("excluded"),
+					})
+					.from(transactions)
+					.where(eq(transactions.id, id)),
+			)
+			.onConflictDoUpdate({
+				target: overrides.transactionId,
+				// Fields missing from the patch keep their stored value.
+				set: {
+					categoryId: patch.categoryId === undefined ? sql`${overrides.categoryId}` : categoryId,
+					note: patch.note === undefined ? sql`${overrides.note}` : note,
+					excluded: patch.excluded === undefined ? sql`${overrides.excluded}` : excluded,
+				},
+			}),
+		db
+			.delete(overrides)
+			.where(
+				and(
+					eq(overrides.transactionId, id),
+					isNull(overrides.categoryId),
+					isNull(overrides.note),
+					eq(overrides.excluded, false),
+				),
+			),
+		selectTransactions(db).where(eq(transactions.id, id)),
+	]);
+	if (!updated) {
+		throw new ApiError("not_found", "That transaction no longer exists.");
+	}
+	return c.json<TransactionDto>(updated);
+});
+
+const ruleColumns = {
+	id: categoryRules.id,
+	matchType: categoryRules.matchType,
+	pattern: categoryRules.pattern,
+	categoryId: categoryRules.categoryId,
+};
+
+ledgerRoutes.get("/rules", async (c) => {
+	const rows = await createDb(c.env.DB)
+		.select(ruleColumns)
+		.from(categoryRules)
+		.orderBy(desc(categoryRules.createdAt), sql`rowid DESC`);
+	return c.json<Array<RuleDto>>(rows);
+});
+
+ledgerRoutes.post("/rules", validate("json", ruleInput), async (c) => {
+	const db = createDb(c.env.DB);
+	const rule: RuleDto = { id: crypto.randomUUID(), ...c.req.valid("json") };
+	assertCategory(rule.categoryId);
+	await db.batch([
+		db.insert(categoryRules).values({ ...rule, createdAt: new Date().toISOString() }),
+		applyAllRulesStatement(db),
+	]);
+	return c.json<RuleDto>(rule, 201);
+});
+
+ledgerRoutes.delete("/rules/:id", async (c) => {
+	const db = createDb(c.env.DB);
+	const [deleted] = await db.batch([
+		db
+			.delete(categoryRules)
+			.where(eq(categoryRules.id, c.req.param("id")))
+			.returning({ id: categoryRules.id }),
+		applyAllRulesStatement(db),
+	]);
+	if (deleted.length === 0) {
+		throw new ApiError("not_found", "That rule no longer exists.");
+	}
+	return c.body(null, 204);
+});
+
+function selectTransactions(db: Db) {
+	return db
+		.select({
+			id: transactions.id,
+			accountId: transactions.accountId,
+			date: transactions.date,
+			amountCents: transactions.amountCents,
+			currency: transactions.currency,
+			merchant: transactions.merchant,
+			description: transactions.description,
+			pending: transactions.pending,
+			categoryId: effectiveCategoryId,
+			categorySource: sql<TransactionDto["categorySource"]>`CASE
+				WHEN ${overrides.categoryId} IS NOT NULL THEN 'override'
+				WHEN ${transactions.ruleCategoryId} IS NOT NULL THEN 'rule'
+				ELSE 'provider' END`,
+			note: overrides.note,
+			excluded: isExcluded,
+		})
+		.from(transactions)
+		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
+		.$dynamic();
+}
+
+/** Not LIKE: D1 caps its patterns at 50 bytes, and instr has no wildcards to escape. */
+function contains(
+	column: typeof transactions.merchant | typeof transactions.description,
+	text: string,
+) {
+	return sql`instr(lower(${column}), lower(${text})) > 0`;
+}
+
+function assertCategory(id: string): void {
+	if (!CATEGORIES.some((category) => category.id === id)) {
+		throw new ApiError("bad_request", "Unknown category.");
+	}
+}
+
+/** The cursor is the sort key of the last row returned. */
+function encodeCursor({ date, id }: { date: string; id: string }): string {
+	return encodeBase64Url(new TextEncoder().encode(`${date}|${id}`).buffer);
+}
+
+function isAfterCursor(cursor: string) {
+	let key = "";
+	try {
+		key = new TextDecoder().decode(decodeBase64Url(cursor));
+	} catch {
+		// Not base64; rejected below.
+	}
+	const date = key.slice(0, 10);
+	const id = key.slice(11);
+	if (!isoDate.safeParse(date).success || key[10] !== "|" || !id) {
+		throw new ApiError("bad_request", "Invalid cursor.");
+	}
+	return sql`(${transactions.date}, ${transactions.id}) < (${date}, ${id})`;
+}

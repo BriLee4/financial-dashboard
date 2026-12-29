@@ -25,3 +25,11 @@ export function addMonths(month: string, months: number): string {
 	d.setUTCMonth(d.getUTCMonth() + months);
 	return d.toISOString().slice(0, 7);
 }
+
+/** Shift "YYYY-MM-DD" by a number of months, clamped to the end of shorter months. */
+export function shiftMonths(date: string, months: number): string {
+	const month = addMonths(date.slice(0, 7), months);
+	const lastDay = addDays(`${addMonths(month, 1)}-01`, -1);
+	const sameDay = `${month}-${date.slice(8)}`;
+	return sameDay < lastDay ? sameDay : lastDay;
+}
