@@ -34,12 +34,12 @@ The first visit fills the empty database with fake data. A daily job keeps it cu
 
 Pushes to `main` deploy the demo once these are set in the GitHub repository settings:
 
-| Kind | Name | Value |
-| --- | --- | --- |
-| Secret | `CLOUDFLARE_API_TOKEN` | Token limited to editing Workers scripts and D1 on your account |
-| Secret | `CLOUDFLARE_ACCOUNT_ID` | Your account ID |
-| Variable | `DEMO_D1_DATABASE_ID` | The demo database ID |
-| Variable | `DEPLOY_DEMO` | `true` |
+| Kind     | Name                    | Value                                                           |
+| -------- | ----------------------- | --------------------------------------------------------------- |
+| Secret   | `CLOUDFLARE_API_TOKEN`  | Token limited to editing Workers scripts and D1 on your account |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID` | Your account ID                                                 |
+| Variable | `DEMO_D1_DATABASE_ID`   | The demo database ID                                            |
+| Variable | `DEPLOY_DEMO`           | `true`                                                          |
 
 ## Private app
 

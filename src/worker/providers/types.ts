@@ -13,6 +13,12 @@ export interface ProviderAccount {
 	availableCents: number | null;
 }
 
+export interface AccountList {
+	accounts: Array<ProviderAccount>;
+	/** False for investments-only connections, which must never ask for transactions. */
+	hasTransactions: boolean;
+}
+
 export interface ProviderTransaction {
 	externalId: string;
 	accountExternalId: string;
@@ -31,14 +37,30 @@ export interface TransactionPage {
 	added: Array<ProviderTransaction>;
 	modified: Array<ProviderTransaction>;
 	removedExternalIds: Array<string>;
-	nextCursor: string;
+	/** Null when there is no position to resume from yet. */
+	nextCursor: string | null;
 	hasMore: boolean;
 }
 
+/**
+ * - `needs_reauth`: the user has to sign in at the bank again
+ * - `not_ready`: the provider is still collecting data; not a failure
+ * - `cursor_reset`: data changed mid-pagination; restart from the first page's cursor
+ */
+export type ProviderErrorKind =
+	| "needs_reauth"
+	| "not_ready"
+	| "retryable"
+	| "cursor_reset"
+	| "fatal";
+
+/** `message` is shown to the user and `code` is logged, so neither may contain provider data. */
 export class ProviderError extends Error {
+	override readonly name = "ProviderError";
 	constructor(
-		readonly kind: "needs_reauth" | "retryable" | "cursor_reset" | "fatal",
+		readonly kind: ProviderErrorKind,
 		message: string,
+		readonly code: string | null = null,
 	) {
 		super(message);
 	}
@@ -46,14 +68,15 @@ export class ProviderError extends Error {
 
 export interface BankProvider {
 	readonly id: "fake" | "plaid";
-	getAccounts(accessToken: string): Promise<Array<ProviderAccount>>;
+	getAccounts(accessToken: string): Promise<AccountList>;
 	/** `cursor: null` starts from the beginning of available history. */
 	syncTransactions(accessToken: string, cursor: string | null): Promise<TransactionPage>;
+	/** With `accessToken`, repairs that connection instead of creating a new one. */
 	createLinkToken(input: {
 		kind: NonNullable<LinkTokenInput["kind"]>;
 		accessToken?: string;
 	}): Promise<string>;
 	exchangePublicToken(publicToken: string): Promise<{ accessToken: string; externalId: string }>;
-	/** Revokes access at the provider. */
+	/** Revokes access at the provider. Succeeds if it was already revoked. */
 	removeConnection(accessToken: string): Promise<void>;
 }

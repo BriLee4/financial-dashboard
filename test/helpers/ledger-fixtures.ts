@@ -64,32 +64,35 @@ export async function resetLedger(): Promise<void> {
 	await db.batch([db.delete(connections), db.delete(categoryRules)]);
 }
 
+/** A connection without accounts. The demo fills itself in only when it has no connections. */
+export async function seedConnection(lastSyncedAt: string | null = null): Promise<void> {
+	await db
+		.insert(connections)
+		.values({
+			id: "bank",
+			provider: "fake",
+			externalId: "bank-ext",
+			institutionName: "Test Bank",
+			lastSyncedAt,
+			createdAt: "2026-01-01T00:00:00.000Z",
+		})
+		.onConflictDoNothing();
+}
+
 export async function seedAccount(
 	id: string,
 	values: Partial<typeof accounts.$inferInsert> = {},
 ): Promise<void> {
-	await db.batch([
-		db
-			.insert(connections)
-			.values({
-				id: "bank",
-				provider: "fake",
-				externalId: "bank-ext",
-				institutionName: "Test Bank",
-				lastSyncedAt: "2026-03-10T11:00:00.000Z",
-				createdAt: "2026-01-01T00:00:00.000Z",
-			})
-			.onConflictDoNothing(),
-		db.insert(accounts).values({
-			id,
-			connectionId: "bank",
-			externalId: `${id}-ext`,
-			name: id,
-			type: "depository",
-			balanceCents: 0,
-			...values,
-		}),
-	]);
+	await seedConnection("2026-03-10T11:00:00.000Z");
+	await db.insert(accounts).values({
+		id,
+		connectionId: "bank",
+		externalId: `${id}-ext`,
+		name: id,
+		type: "depository",
+		balanceCents: 0,
+		...values,
+	});
 }
 
 interface SeedTransaction {

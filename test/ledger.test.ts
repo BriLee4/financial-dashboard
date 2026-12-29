@@ -19,6 +19,7 @@ import {
 	readErrorCode,
 	resetLedger,
 	seedAccount,
+	seedConnection,
 	seedTransactions,
 	write,
 } from "./helpers/ledger-fixtures.ts";
@@ -49,8 +50,9 @@ async function ruleCategories() {
 	return Object.fromEntries(rows.map((row) => [row.id, row.categoryId]));
 }
 
-describe("empty database", () => {
+describe("no data yet", () => {
 	it("returns empty lists", async () => {
+		await seedConnection();
 		expect(await get("/api/accounts", z.array(accountDto))).toEqual([]);
 		expect(await get("/api/rules", z.array(ruleDto))).toEqual([]);
 		expect(await get("/api/transactions", transactionsPageDto)).toEqual({

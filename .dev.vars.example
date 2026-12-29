@@ -1,0 +1,20 @@
+# Local secrets for private mode. Copy to .dev.vars.private, fill in, and run `npx cf dev --mode private`.
+# The demo needs none of this. Never commit the copy. In production, set these as Worker secrets.
+#
+# Private mode always requires a Cloudflare Access token, even locally: requests without a valid
+# Cf-Access-Jwt-Assertion header get a 401. There is deliberately no switch to turn that off.
+
+# Plaid: dashboard.plaid.com > Developers > Keys. Use the sandbox secret while PLAID_ENV is "sandbox".
+PLAID_CLIENT_ID=
+PLAID_SECRET=
+
+# Encrypts bank access tokens. Generate one with: openssl rand -base64 32
+# Keep a copy somewhere safe: without it, every bank has to be connected again.
+TOKEN_ENCRYPTION_KEY=
+
+# Cloudflare Access: your team's domain without https://, for example your-team.cloudflareaccess.com
+ACCESS_TEAM_DOMAIN=
+# Zero Trust > Access controls > Applications > your app > Additional settings > Application Audience (AUD) Tag
+ACCESS_AUD=
+# The one person allowed in. Must match the email they use to sign in to Access.
+ACCESS_ALLOWED_EMAIL=

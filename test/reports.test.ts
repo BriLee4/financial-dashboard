@@ -15,6 +15,7 @@ import {
 	getErrorCode,
 	resetLedger,
 	seedAccount,
+	seedConnection,
 	seedSnapshots,
 	seedTransactions,
 } from "./helpers/ledger-fixtures.ts";
@@ -32,8 +33,9 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-describe("empty database", () => {
+describe("no data yet", () => {
 	it("answers every report", async () => {
+		await seedConnection();
 		const zero = { incomeCents: 0, spendingCents: 0, netCents: 0 };
 		expect(await get("/api/meta", metaDto)).toEqual({
 			mode: "demo",
