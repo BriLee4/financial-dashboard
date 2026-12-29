@@ -1,4 +1,5 @@
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /** ISO-8601 UTC timestamps are stored as text; calendar dates as "YYYY-MM-DD". */
 
@@ -98,6 +99,18 @@ export const categoryRules = sqliteTable("category_rules", {
 		.references(() => categories.id),
 	createdAt: text("created_at").notNull(),
 });
+
+/** One standing monthly amount per category, not one per month. */
+export const budgets = sqliteTable(
+	"budgets",
+	{
+		categoryId: text("category_id")
+			.primaryKey()
+			.references(() => categories.id),
+		amountCents: integer("amount_cents").notNull(),
+	},
+	(t) => [check("budgets_amount_positive", sql`${t.amountCents} > 0`)],
+);
 
 /** One balance per account per day. Past balances cannot be recovered later. */
 export const balanceSnapshots = sqliteTable(

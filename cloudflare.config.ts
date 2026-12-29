@@ -29,7 +29,8 @@ export default defineConfig(({ mode }) => {
 				// The private Worker authenticates every request, static files included.
 				runWorkerFirst: isPrivate ? true : ["/api/*"],
 			},
-			observability: { enabled: true, logs: { enabled: true } },
+			// Searches put merchant names in URLs, which must stay out of the logs.
+			observability: { enabled: true, redactQueryString: true, logs: { enabled: true } },
 			triggers: [triggers.scheduled({ schedule: "0 11 * * *" })],
 			env: {
 				APP_MODE: bindings.text(isPrivate ? "private" : "demo"),
@@ -38,6 +39,9 @@ export default defineConfig(({ mode }) => {
 				DB: bindings.d1({ name, id: isPrivate ? DATABASE_IDS.private : DATABASE_IDS.demo }),
 				...(isPrivate && {
 					PLAID_ENV: bindings.text("sandbox"),
+					// "https://<private app>/accounts", once it is also registered in the Plaid dashboard.
+					// Phones need it to return from a bank's own sign-in page.
+					PLAID_REDIRECT_URI: bindings.text(""),
 					PLAID_CLIENT_ID: bindings.secret(),
 					PLAID_SECRET: bindings.secret(),
 					TOKEN_ENCRYPTION_KEY: bindings.secret(),

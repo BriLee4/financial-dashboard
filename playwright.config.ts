@@ -1,0 +1,22 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const PORT = 4173;
+
+/** Runs against the production build, so the real CSP and static asset routing apply. */
+export default defineConfig({
+	testDir: "./e2e",
+	forbidOnly: Boolean(process.env.CI),
+	retries: process.env.CI ? 1 : 0,
+	reporter: "list",
+	use: { baseURL: `http://localhost:${PORT}`, trace: "on-first-retry" },
+	projects: [
+		{ name: "desktop", use: { ...devices["Desktop Chrome"] } },
+		{ name: "phone", use: { ...devices["Pixel 7"] } },
+	],
+	webServer: {
+		command: `npm run preview -- --port ${PORT} --strictPort`,
+		url: `http://localhost:${PORT}/api/meta`,
+		reuseExistingServer: false,
+		timeout: 60_000,
+	},
+});

@@ -42,6 +42,8 @@ export const accountDto = z.object({
 	/** Signed: credit and loan balances are negative. */
 	balanceCents: cents,
 	availableCents: cents.nullable(),
+	/** The first day with a recorded balance. Net worth doesn't include the account before it. */
+	trackedSince: isoDate.nullable(),
 });
 export type AccountDto = z.infer<typeof accountDto>;
 
@@ -113,8 +115,9 @@ export const recurringDto = z.array(
 		categoryId: z.string(),
 		cadence: z.enum(["weekly", "biweekly", "monthly", "quarterly", "yearly"]),
 		/** Signed, so recurring income is positive. */
-		averageCents: cents,
 		lastCents: cents,
+		/** The median of the few payments before the last, which `status` compares the last with. */
+		usualCents: cents,
 		lastDate: isoDate,
 		nextDate: isoDate,
 		occurrences: z.number().int(),
@@ -167,7 +170,10 @@ export const transactionPatch = z
 	.partial();
 export type TransactionPatch = z.infer<typeof transactionPatch>;
 
-/** GET /api/rules, POST /api/rules (body: ruleInput), DELETE /api/rules/:id (204) */
+/**
+ * GET /api/rules, POST /api/rules (body: ruleInput), DELETE /api/rules/:id (204). A new rule replaces
+ * any with the same match type and pattern, ignoring case.
+ */
 export const ruleInput = z.object({
 	matchType: z.enum(["exact", "contains"]),
 	pattern: z.string().trim().min(2).max(100),
@@ -177,7 +183,23 @@ export type RuleInput = z.infer<typeof ruleInput>;
 export const ruleDto = ruleInput.extend({ id: z.string() });
 export type RuleDto = z.infer<typeof ruleDto>;
 
-/** GET /api/connections; DELETE /api/connections/:id (204) */
+/**
+ * GET /api/budgets, PUT /api/budgets/:categoryId (body: budgetInput, returns budgetDto),
+ * DELETE /api/budgets/:categoryId (204, also when there was none). One standing monthly amount per
+ * expense category; compare it with /api/spending for progress.
+ */
+export const budgetInput = z.object({
+	/** At most $1,000,000. */
+	amountCents: cents.positive().max(100_000_000),
+});
+export type BudgetInput = z.infer<typeof budgetInput>;
+export const budgetDto = budgetInput.extend({ categoryId: z.string() });
+export type BudgetDto = z.infer<typeof budgetDto>;
+
+/**
+ * GET /api/connections; DELETE /api/connections/:id (204). Deleting revokes the bank's access first
+ * and fails if it can't. `?force=true` deletes anyway, for a token that is unreadable or invalid.
+ */
 export const connectionDto = z.object({
 	id: z.string(),
 	provider: z.enum(["fake", "plaid"]),
@@ -201,13 +223,18 @@ export const linkTokenInput = z.object({
 export type LinkTokenInput = z.input<typeof linkTokenInput>;
 export const linkTokenDto = z.object({ linkToken: z.string() });
 
-/** POST /api/connections/exchange. Returns connectionDto (201). */
+/**
+ * POST /api/connections/exchange. Returns connectionDto (201) without syncing; sync it next.
+ * Fails with already_connected if the institution has a connection, unless `allowDuplicate` is set:
+ * the same login twice counts everything twice, but two different logins are legitimate.
+ */
 export const exchangeInput = z.object({
 	publicToken: z.string().min(1),
 	institutionId: z.string().nullable(),
 	institutionName: z.string().min(1),
+	allowDuplicate: z.boolean().default(false),
 });
-export type ExchangeInput = z.infer<typeof exchangeInput>;
+export type ExchangeInput = z.input<typeof exchangeInput>;
 
 /** POST /api/sync (every connection) and POST /api/connections/:id/sync */
 export const syncResultDto = z.object({
@@ -232,6 +259,7 @@ export const errorDto = z.object({
 			"unauthorized",
 			"forbidden",
 			"not_found",
+			"already_connected",
 			"demo_read_only",
 			"provider_error",
 			"internal",

@@ -8,6 +8,7 @@ const STATUS: Record<ErrorCode, ContentfulStatusCode> = {
 	unauthorized: 401,
 	forbidden: 403,
 	not_found: 404,
+	already_connected: 409,
 	demo_read_only: 403,
 	provider_error: 502,
 	internal: 500,
