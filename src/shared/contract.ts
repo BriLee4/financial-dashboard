@@ -177,7 +177,10 @@ export type RuleInput = z.infer<typeof ruleInput>;
 export const ruleDto = ruleInput.extend({ id: z.string() });
 export type RuleDto = z.infer<typeof ruleDto>;
 
-/** GET /api/connections; DELETE /api/connections/:id (204) */
+/**
+ * GET /api/connections; DELETE /api/connections/:id (204). Deleting revokes the bank's access first
+ * and fails if it can't. `?force=true` deletes anyway, for a token that is unreadable or invalid.
+ */
 export const connectionDto = z.object({
 	id: z.string(),
 	provider: z.enum(["fake", "plaid"]),
@@ -201,13 +204,18 @@ export const linkTokenInput = z.object({
 export type LinkTokenInput = z.input<typeof linkTokenInput>;
 export const linkTokenDto = z.object({ linkToken: z.string() });
 
-/** POST /api/connections/exchange. Returns connectionDto (201). */
+/**
+ * POST /api/connections/exchange. Returns connectionDto (201) without syncing; sync it next.
+ * Fails with already_connected if the institution has a connection, unless `allowDuplicate` is set:
+ * the same login twice counts everything twice, but two different logins are legitimate.
+ */
 export const exchangeInput = z.object({
 	publicToken: z.string().min(1),
 	institutionId: z.string().nullable(),
 	institutionName: z.string().min(1),
+	allowDuplicate: z.boolean().default(false),
 });
-export type ExchangeInput = z.infer<typeof exchangeInput>;
+export type ExchangeInput = z.input<typeof exchangeInput>;
 
 /** POST /api/sync (every connection) and POST /api/connections/:id/sync */
 export const syncResultDto = z.object({
@@ -232,6 +240,7 @@ export const errorDto = z.object({
 			"unauthorized",
 			"forbidden",
 			"not_found",
+			"already_connected",
 			"demo_read_only",
 			"provider_error",
 			"internal",

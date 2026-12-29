@@ -32,8 +32,7 @@ jobs:
       - run: npm test
       - run: npx cf build
       - run: npx cf deploy --prebuilt --dry-run
-      # The private build is only validated here. It is deployed by hand, so CI never
-      # holds credentials for the Worker with real bank data.
+      # Validated here, but only ever deployed by hand.
       - run: npx cf deploy --mode private --dry-run
 
   e2e:
@@ -53,7 +52,8 @@ jobs:
 
   deploy-demo:
     needs: [verify, e2e]
-    # Set the repository variable DEPLOY_DEMO to "true" once Cloudflare is configured.
+    # Off unless the repository variable DEPLOY_DEMO is "true". Turn it on only if the demo has its
+    # own Cloudflare account: this token could otherwise reach the private database. See docs/deploy.md.
     if: github.event_name == 'push' && vars.DEPLOY_DEMO == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10

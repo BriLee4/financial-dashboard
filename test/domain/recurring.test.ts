@@ -66,6 +66,11 @@ describe("detectRecurring", () => {
 		expect(detect(flat("Gym", -2000, ["2026-04-20", "2026-05-20"]), TODAY)).toEqual([]);
 	});
 
+	it("doesn't take two similar purchases a year apart for a subscription", () => {
+		const dinners = series("Steakhouse", { "2025-05-20": -8000, "2026-05-21": -9000 });
+		expect(detect(dinners, TODAY)).toEqual([]);
+	});
+
 	it("accepts pay that varies, and keeps refunds from the same merchant apart", () => {
 		const items = detect(
 			[

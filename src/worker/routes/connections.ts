@@ -58,6 +58,15 @@ async function createLinkToken(env: AppEnv, input: z.output<typeof linkTokenInpu
 /** Stores a new connection's token, encrypted, and returns the connection's ID. */
 async function saveConnection(env: AppEnv, input: z.output<typeof exchangeInput>): Promise<string> {
 	const db = createDb(env.DB);
+	if (input.institutionId && !input.allowDuplicate) {
+		const [duplicate] = await db
+			.select({ id: connections.id })
+			.from(connections)
+			.where(eq(connections.institutionId, input.institutionId));
+		if (duplicate) {
+			throw new ApiError("already_connected", `${input.institutionName} is already connected.`);
+		}
+	}
 	const provider = getProvider(env, "plaid");
 	const { accessToken, externalId } = await provider.exchangePublicToken(input.publicToken);
 
@@ -99,8 +108,6 @@ export const connectionRoutes = new Hono<HonoEnv>()
 	})
 	.post("/connections/exchange", validate("json", exchangeInput), async (c) => {
 		const id = await saveConnection(c.env, c.req.valid("json"));
-		// A failure is recorded on the connection and retried later. The connection itself is fine.
-		await syncConnection(createSyncContext(c.env), id);
 		const [connection] = await selectConnections(c.env).where(eq(connections.id, id));
 		if (!connection) {
 			throw new ApiError("internal", "The connection wasn't saved.");
@@ -114,10 +121,17 @@ export const connectionRoutes = new Hono<HonoEnv>()
 	})
 	.delete("/connections/:id", async (c) => {
 		const connection = await findConnection(c.env, c.req.param("id"));
-		// Revoke first: once our token is gone, there's no way to end the bank's access.
-		await getProvider(c.env, connection.provider).removeConnection(
-			await readAccessToken(c.env, connection),
-		);
+		try {
+			// Revoke first: once our token is gone, there's no way to end the bank's access from here.
+			await getProvider(c.env, connection.provider).removeConnection(
+				await readAccessToken(c.env, connection),
+			);
+		} catch (error) {
+			if (c.req.query("force") !== "true") {
+				throw error;
+			}
+			console.warn("connection deleted without revoking access", { connectionId: connection.id });
+		}
 		await createDb(c.env.DB).delete(connections).where(eq(connections.id, connection.id));
 		return c.body(null, 204);
 	})

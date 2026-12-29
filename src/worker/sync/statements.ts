@@ -47,13 +47,54 @@ export function upsertAccounts(
 		SELECT
 			${NEW_ID}, ${connectionId}, value ->> 'externalId', value ->> 'name', value ->> 'mask',
 			value ->> 'type', value ->> 'subtype', value ->> 'currency',
-			value ->> 'balanceCents', value ->> 'availableCents'
+			coalesce(
+				value ->> 'balanceCents',
+				(SELECT a.balance_cents FROM ${accounts} a WHERE a.external_id = value ->> 'externalId'),
+				0
+			),
+			value ->> 'availableCents'
 		FROM json_each(${JSON.stringify(rows)})
 		WHERE true
 		ON CONFLICT (external_id) DO UPDATE SET
 			name = excluded.name, mask = excluded.mask, type = excluded.type,
 			subtype = excluded.subtype, currency = excluded.currency,
 			balance_cents = excluded.balance_cents, available_cents = excluded.available_cents
+	`);
+}
+
+/**
+ * Zeroes accounts the provider no longer lists, such as closed ones, so they leave net worth. They
+ * aren't deleted, because that would take their transactions and the user's edits along.
+ */
+export function zeroMissingAccounts(
+	db: Db,
+	connectionId: string,
+	listedExternalIds: Array<string>,
+	date: string,
+): Array<Statement> {
+	// An empty list is more likely a hiccup than every account closing at once.
+	if (listedExternalIds.length === 0) {
+		return [];
+	}
+	const missing = sql`connection_id = ${connectionId} AND balance_cents <> 0
+		AND external_id NOT IN (SELECT value FROM json_each(${JSON.stringify(listedExternalIds)}))`;
+	return [
+		db.run(sql`
+			INSERT INTO ${balanceSnapshots} (account_id, date, balance_cents)
+			SELECT id, ${date}, 0 FROM ${accounts} WHERE ${missing}
+			ON CONFLICT (account_id, date) DO UPDATE SET balance_cents = 0
+		`),
+		db.run(sql`UPDATE ${accounts} SET balance_cents = 0, available_cents = NULL WHERE ${missing}`),
+	];
+}
+
+/** For starting an import over: holds that were dropped meanwhile would never be mentioned again. */
+export function deleteUneditedPending(db: Db, connectionId: string): Statement {
+	return db.run(sql`
+		DELETE FROM ${transactions}
+		WHERE pending
+			AND account_id IN (SELECT id FROM ${accounts} WHERE connection_id = ${connectionId})
+			AND id NOT IN (SELECT transaction_id FROM ${transactionOverrides})
 	`);
 }
 

@@ -29,7 +29,8 @@ export default defineConfig(({ mode }) => {
 				// The private Worker authenticates every request, static files included.
 				runWorkerFirst: isPrivate ? true : ["/api/*"],
 			},
-			observability: { enabled: true, logs: { enabled: true } },
+			// Searches put merchant names in URLs, which must stay out of the logs.
+			observability: { enabled: true, redactQueryString: true, logs: { enabled: true } },
 			triggers: [triggers.scheduled({ schedule: "0 11 * * *" })],
 			env: {
 				APP_MODE: bindings.text(isPrivate ? "private" : "demo"),

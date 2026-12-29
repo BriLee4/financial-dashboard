@@ -3,6 +3,7 @@ import { createDb } from "../db/client.ts";
 import { categoryRules, connections } from "../db/schema.ts";
 import { applyAllRulesStatement } from "../domain/rules.ts";
 import type { AppEnv } from "../env.ts";
+import { ApiError } from "../http.ts";
 import {
 	createFakeProvider,
 	demoBalanceHistory,
@@ -27,6 +28,10 @@ export async function ensureDemoData(env: AppEnv): Promise<void> {
 		.select({ provider: connections.provider, cursor: connections.cursor })
 		.from(connections);
 
+	// The demo has no sign-in. If it was given the private database by mistake, serve nothing.
+	if (existing.some((row) => row.provider !== "fake")) {
+		throw new ApiError("internal", "The demo is connected to the wrong database.");
+	}
 	if (existing.length === 0) {
 		await seed(env, today);
 	} else {

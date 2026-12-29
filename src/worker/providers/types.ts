@@ -9,7 +9,8 @@ export interface ProviderAccount {
 	type: AccountType;
 	subtype: string | null;
 	currency: string;
-	balanceCents: number;
+	/** Null when the bank didn't report one; the last known balance is kept. */
+	balanceCents: number | null;
 	availableCents: number | null;
 }
 

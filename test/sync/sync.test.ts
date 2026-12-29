@@ -14,6 +14,7 @@ import {
 import { ProviderError } from "../../src/worker/providers/types.ts";
 import type {
 	BankProvider,
+	ProviderAccount,
 	ProviderTransaction,
 	TransactionPage,
 } from "../../src/worker/providers/types.ts";
@@ -230,6 +231,62 @@ describe("syncConnection", () => {
 	});
 });
 
+const account = (externalId: string, balanceCents: number | null): ProviderAccount => ({
+	externalId,
+	name: externalId,
+	mask: null,
+	type: "depository",
+	subtype: null,
+	currency: "USD",
+	balanceCents,
+	availableCents: null,
+});
+const syncAccounts = (list: Array<ProviderAccount>, now = NOW) => {
+	const { provider } = scripted({ start: page("c1"), c1: page("c1") });
+	provider.getAccounts = async () => ({ accounts: list, hasTransactions: true });
+	return syncConnection(context(provider, now), "bank");
+};
+const balances = async () =>
+	(await db.select().from(accounts).orderBy(accounts.externalId)).map((row) => row.balanceCents);
+
+describe("balances", () => {
+	const TOMORROW = new Date("2026-12-11T02:00:00Z");
+
+	it("zeroes an account the bank stops listing, but keeps it", async () => {
+		await addConnection();
+		await syncAccounts([account("a", 100), account("b", 200)]);
+		await syncAccounts([account("a", 100)], TOMORROW);
+		expect(await balances()).toEqual([100, 0]);
+		const history = await db
+			.select()
+			.from(balanceSnapshots)
+			.orderBy(balanceSnapshots.date, balanceSnapshots.balanceCents);
+		expect(history.map((row) => [row.date, row.balanceCents])).toEqual([
+			["2026-12-09", 100],
+			["2026-12-09", 200],
+			["2026-12-10", 0],
+			["2026-12-10", 100],
+		]);
+	});
+
+	it("doesn't believe an empty list", async () => {
+		await addConnection();
+		await syncAccounts([account("a", 100)]);
+		await syncAccounts([]);
+		expect(await balances()).toEqual([100]);
+	});
+
+	it("keeps the last balance when the bank omits one, without holding up the others", async () => {
+		await addConnection();
+		await syncAccounts([account("a", 100), account("b", 200)]);
+		expect(await syncAccounts([account("a", 150), account("b", null)], TOMORROW)).toMatchObject({
+			status: "ok",
+		});
+		expect(await balances()).toEqual([150, 200]);
+		expect(await db.select().from(balanceSnapshots)).toHaveLength(3);
+	});
+});
+
 describe("pending transactions", () => {
 	const pending = page("c1", { added: [transaction("pending", { pending: true })] });
 	const posted = transaction("posted", { replacesExternalId: "pending", amountCents: -1200 });
@@ -403,9 +460,22 @@ describe("interruptions", () => {
 		});
 		// Runs of one page, so the second run begins mid-update.
 		expect((await syncConnection(context(provider), "bank", 1)).status).toBe("partial");
-		const result = await syncConnection(context(provider), "bank");
+		const result = await syncConnection(context(provider), "bank", 5);
 		expect(cursors).toEqual(["c0", "c1", "c0", "c1", "c0", "c1"]);
 		expect(result).toMatchObject({ status: "ok", added: 2 });
+	});
+
+	it("drops holds that vanished while a first import started over", async () => {
+		await addConnection();
+		const { provider } = scripted({
+			start: [
+				page("c1", { added: [transaction("hold", { pending: true })], hasMore: true }),
+				page("c2", { added: [transaction("real")] }),
+			],
+			c1: new ProviderError("cursor_reset", "Changed."),
+		});
+		expect((await syncConnection(context(provider), "bank", 5)).status).toBe("ok");
+		expect(await externalIds()).toEqual(["real"]);
 	});
 
 	it("finishes after a cursor reset without duplicates", async () => {
@@ -417,7 +487,7 @@ describe("interruptions", () => {
 				page("c2", { added: [transaction("t2")] }),
 			],
 		});
-		expect(await syncConnection(context(provider), "bank")).toMatchObject({
+		expect(await syncConnection(context(provider), "bank", 5)).toMatchObject({
 			status: "ok",
 			added: 2,
 		});

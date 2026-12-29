@@ -128,11 +128,9 @@ const currencyOf = (value: {
 function toAccount(account: z.infer<typeof plaidAccount>): ProviderAccount {
 	const type = accountType.catch("other").parse(account.type);
 	const { current, available } = account.balances;
-	// Plaid returns at least one of the two. Guessing zero would put a false dip in net worth.
-	const balance = current ?? available;
-	if (balance === null) {
-		throw new ProviderError("retryable", "The bank didn't report a balance for an account.");
-	}
+	// Elsewhere "available" means something else: unused credit on a card, or only a brokerage's cash.
+	const balance = current ?? (type === "depository" ? available : null);
+	const isDebt = type === "credit" || type === "loan";
 	return {
 		externalId: account.account_id,
 		name: account.name,
@@ -141,7 +139,7 @@ function toAccount(account: z.infer<typeof plaidAccount>): ProviderAccount {
 		subtype: account.subtype ?? null,
 		currency: currencyOf(account.balances),
 		// Plaid reports debt as positive.
-		balanceCents: type === "credit" || type === "loan" ? negateCents(balance) : toCents(balance),
+		balanceCents: balance === null ? null : isDebt ? negateCents(balance) : toCents(balance),
 		availableCents: available === null ? null : toCents(available),
 	};
 }

@@ -208,7 +208,7 @@ export function useDeleteRule() {
 type SyncResult = SyncResultDto["results"][number];
 
 /** One request does a bounded amount of work, so a connection with a long history takes several. */
-const MAX_SYNC_ROUNDS = 10;
+const MAX_SYNC_ROUNDS = 20;
 /** A bank can need a minute or two to prepare a new connection's transactions. */
 const SYNC_WAIT_MS = 10_000;
 
@@ -273,7 +273,11 @@ export function useSync() {
 
 export function useDisconnect() {
 	return useWrite(
-		(id: string) => requestEmpty(`/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
+		({ id, force }: { id: string; force: boolean }) =>
+			requestEmpty(`/connections/${encodeURIComponent(id)}`, {
+				method: "DELETE",
+				query: { force: force ? "true" : undefined },
+			}),
 		(client) => void client.invalidateQueries(),
 	);
 }
@@ -290,7 +294,6 @@ export function useExchange() {
 	return useWrite(
 		(input: ExchangeInput) =>
 			request(connectionDto, "/connections/exchange", { method: "POST", body: input }),
-		// The server fetches the accounts, and any transactions that are ready, before it answers.
 		(client) => void client.invalidateQueries(),
 	);
 }

@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import type {
 	AccountDto,
 	ConnectionDto,
+	ExchangeInput,
 	LinkTokenInput,
 	SyncResultDto,
 } from "../../shared/contract.ts";
@@ -32,6 +33,11 @@ import { accountLabel } from "../lib/accounts.ts";
 import { formatMoney, formatTimeAgo, formatTimestamp } from "../lib/format.ts";
 import type { LinkSession } from "../lib/plaid.ts";
 import { clearLinkSession, openPlaidLink, readLinkSession, saveLinkSession } from "../lib/plaid.ts";
+
+interface DuplicateQuestion {
+	institutionName: string;
+	answer: (add: boolean) => void;
+}
 
 type SyncResults = SyncResultDto["results"];
 
@@ -64,6 +70,8 @@ function useConnectionActions() {
 	const { mutateAsync: exchange } = useExchange();
 	const { mutateAsync: sync } = useSync();
 	const [linking, setLinking] = useState(false);
+	/** Set while asking whether to add an institution that is already connected. */
+	const [duplicate, setDuplicate] = useState<DuplicateQuestion | null>(null);
 	/** What each running sync is doing, by connection ID. Several can run at once. */
 	const [progress, setProgress] = useState<Readonly<Record<string, string>>>({});
 
@@ -106,6 +114,22 @@ function useConnectionActions() {
 		}
 	};
 
+	/** Resolves with the new connection's ID, or null if the user decides against a duplicate. */
+	const addConnection = async (linked: ExchangeInput): Promise<string | null> => {
+		try {
+			return (await exchange(linked)).id;
+		} catch (error) {
+			if (!(error instanceof ApiError) || error.code !== "already_connected") {
+				throw error;
+			}
+		}
+		const confirmed = await new Promise<boolean>((resolve) => {
+			setDuplicate({ institutionName: linked.institutionName, answer: resolve });
+		});
+		setDuplicate(null);
+		return confirmed ? (await exchange({ ...linked, allowDuplicate: true })).id : null;
+	};
+
 	/** Runs Plaid Link, then syncs in the background so another bank can be linked meanwhile. */
 	const link = async (getSession: () => Promise<LinkSession>, redirectUri?: string) => {
 		setLinking(true);
@@ -114,7 +138,10 @@ function useConnectionActions() {
 			const linked = await openPlaidLink(token, redirectUri);
 			if (linked) {
 				// A repaired connection keeps its access token, so there's nothing to exchange.
-				const id = connectionId ?? (await exchange(linked)).id;
+				const id = connectionId ?? (await addConnection(linked));
+				if (id === null) {
+					return;
+				}
 				toast({ message: `${linked.institutionName} is connected.` });
 				void runSync(id, `${linked.institutionName} is connected and up to date.`);
 			}
@@ -128,6 +155,7 @@ function useConnectionActions() {
 
 	return {
 		linking,
+		duplicate,
 		progress,
 		sync: runSync,
 		connect: (input: LinkTokenInput) =>
@@ -160,6 +188,26 @@ function syncNote(connection: ConnectionDto, progress: string | undefined): stri
 		: null;
 }
 
+function DuplicateSheet({ institutionName, answer }: DuplicateQuestion) {
+	return (
+		<Sheet title={`Add ${institutionName} again?`} onClose={() => answer(false)}>
+			<p>
+				{institutionName} is already connected. Adding the same accounts again counts their balances
+				and transactions twice.
+			</p>
+			<p className="text-ink-2">
+				Continue only if this is a different login, or it has different accounts.
+			</p>
+			<div className="flex flex-wrap gap-2">
+				<Button onClick={() => answer(false)}>Don’t add</Button>
+				<Button variant="ghost" onClick={() => answer(true)}>
+					Add anyway
+				</Button>
+			</div>
+		</Sheet>
+	);
+}
+
 function DisconnectSheet({
 	connection,
 	onClose,
@@ -169,6 +217,16 @@ function DisconnectSheet({
 }) {
 	const toast = useToast();
 	const disconnect = useDisconnect();
+	const remove = (force: boolean) =>
+		disconnect.mutate(
+			{ id: connection.id, force },
+			{
+				onSuccess: () => {
+					toast({ message: `${connection.institutionName} disconnected.` });
+					onClose();
+				},
+			},
+		);
 	return (
 		<Sheet title={`Disconnect ${connection.institutionName}?`} onClose={onClose}>
 			<p>
@@ -178,20 +236,20 @@ function DisconnectSheet({
 			<p className="text-ink-2">
 				To fix a sign-in problem, use Reconnect instead. It keeps everything.
 			</p>
-			{disconnect.isError && <p role="alert">{errorMessage(disconnect.error)}</p>}
+			{disconnect.isError && (
+				<div role="alert" className="flex flex-col items-start gap-2">
+					<p>{errorMessage(disconnect.error)}</p>
+					<p className="text-ink-2">
+						If trying again doesn’t help, you can remove the data here without ending the bank’s
+						access. Then end it on the bank’s website, under connected apps.
+					</p>
+					<Button disabled={disconnect.isPending} onClick={() => remove(true)}>
+						Remove without ending access
+					</Button>
+				</div>
+			)}
 			<div className="flex flex-wrap gap-2">
-				<Button
-					variant="danger"
-					disabled={disconnect.isPending}
-					onClick={() =>
-						disconnect.mutate(connection.id, {
-							onSuccess: () => {
-								toast({ message: `${connection.institutionName} disconnected.` });
-								onClose();
-							},
-						})
-					}
-				>
+				<Button variant="danger" disabled={disconnect.isPending} onClick={() => remove(false)}>
 					{disconnect.isPending ? "Disconnecting\u2026" : "Disconnect"}
 				</Button>
 				<Button onClick={onClose}>Cancel</Button>
@@ -386,6 +444,7 @@ export function Component() {
 					})}
 				</div>
 			)}
+			{actions.duplicate && <DuplicateSheet {...actions.duplicate} />}
 			{disconnecting && (
 				<DisconnectSheet connection={disconnecting} onClose={() => setDisconnecting(null)} />
 			)}

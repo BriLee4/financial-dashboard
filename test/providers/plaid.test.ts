@@ -123,6 +123,9 @@ describe("accounts", () => {
 					account("payroll", 0),
 					{ ...account("credit", -12.5), account_id: "overpaid" },
 					{ ...account("depository", null, 40), account_id: "available-only" },
+					// Here "available" is unused credit or spare cash, not the balance.
+					{ ...account("credit", null, 9500), account_id: "credit-only" },
+					{ ...account("investment", null, 20), account_id: "cash-only" },
 				],
 			},
 		}));
@@ -136,6 +139,8 @@ describe("accounts", () => {
 			["payroll", "other", 0],
 			["overpaid", "credit", 1250],
 			["available-only", "depository", 4000],
+			["credit-only", "credit", null],
+			["cash-only", "investment", null],
 		]);
 	});
 

@@ -11,7 +11,14 @@ import { getProvider } from "../providers/index.ts";
 import { ProviderError } from "../providers/types.ts";
 import type { BankProvider } from "../providers/types.ts";
 import { decryptToken } from "../security/crypto.ts";
-import { applyPage, runBatch, upsertAccounts, upsertSnapshots } from "./statements.ts";
+import {
+	applyPage,
+	deleteUneditedPending,
+	runBatch,
+	upsertAccounts,
+	upsertSnapshots,
+	zeroMissingAccounts,
+} from "./statements.ts";
 
 type Connection = typeof connections.$inferSelect;
 export type SyncResult = SyncResultDto["results"][number];
@@ -54,13 +61,16 @@ export async function readAccessToken(env: AppEnv, connection: Connection): Prom
 	}
 }
 
-/** Pages fetched per connection per run. The rest continues on the next run. */
-const MAX_PAGES = 5;
+/**
+ * Pages fetched per connection per run, few because each costs several milliseconds of CPU and
+ * Workers Free allows 10. The rest continues on the next run.
+ */
+const MAX_PAGES = 2;
 /** Workers Free allows 50 outgoing requests per invocation; this leaves some spare. */
 const MAX_REQUESTS = 45;
 
 /** Longer than a run can take: at most MAX_PAGES + 1 requests of 20 seconds each. */
-const LOCK_MS = 5 * 60_000;
+const LOCK_MS = 2 * 60_000;
 /**
  * Left in the lock column by a run that broke unexpectedly. It counts as expired but, like the lock
  * of a run that crashed, it isn't null. That tells the next run to recompute every rule, because
@@ -182,11 +192,15 @@ async function runSync(
 		upsertAccounts(db, connection.id, accounts),
 		upsertSnapshots(
 			db,
-			accounts.map(({ externalId, balanceCents }) => ({
-				accountExternalId: externalId,
-				date,
-				balanceCents,
-			})),
+			accounts.flatMap(({ externalId, balanceCents }) =>
+				balanceCents === null ? [] : [{ accountExternalId: externalId, date, balanceCents }],
+			),
+		),
+		...zeroMissingAccounts(
+			db,
+			connection.id,
+			accounts.map((account) => account.externalId),
+			date,
 		),
 	]);
 	if (!hasTransactions) {
@@ -203,8 +217,12 @@ async function runSync(
 			if (!(error instanceof ProviderError) || error.kind !== "cursor_reset") {
 				throw error;
 			}
-			// Replaying pages is harmless, because every write is idempotent.
+			// Pages can be replayed, because every write is idempotent.
 			cursor = start;
+			await runBatch(db, [
+				db.update(connections).set({ cursor: start }).where(holdsLock(connection.id, lock)),
+				...(start === null ? [deleteUneditedPending(db, connection.id)] : []),
+			]);
 			Object.assign(result, { added: 0, modified: 0, removed: 0 });
 			continue;
 		}

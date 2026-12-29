@@ -69,10 +69,17 @@ function mockPlaid(failingPath?: string, errorCode = "INTERNAL_SERVER_ERROR") {
 	);
 }
 
-async function connect(): Promise<ConnectionDto> {
-	const response = await signedIn("POST", "/api/connections/exchange", EXCHANGE);
+async function exchange(input: object = {}): Promise<Response> {
+	return signedIn("POST", "/api/connections/exchange", { ...EXCHANGE, ...input });
+}
+
+/** Connects a bank and syncs it, as the client does. */
+async function connect(input: object = {}): Promise<ConnectionDto> {
+	const response = await exchange(input);
 	expect(response.status).toBe(201);
-	return connectionDto.parse(await response.json());
+	const connection = connectionDto.parse(await response.json());
+	await signedIn("POST", `/api/connections/${connection.id}/sync`);
+	return connection;
 }
 
 async function errorCode(response: Response): Promise<string> {
@@ -95,27 +102,38 @@ afterEach(() => {
 });
 
 describe("connecting a bank", () => {
-	it("stores the token encrypted and syncs", async () => {
-		mockPlaid();
-		const connection = await connect();
+	it("stores the token encrypted, without syncing yet", async () => {
+		const calls = mockPlaid();
+		const connection = connectionDto.parse(await (await exchange()).json());
+		expect(calls.map((call) => call.path)).toEqual(["/item/public_token/exchange"]);
 		expect(connection).toMatchObject({
 			provider: "plaid",
 			institutionName: "First Bank",
 			status: "active",
-			accountCount: 1,
-			lastError: null,
+			accountCount: 0,
+			lastSyncedAt: null,
 		});
 		const [row] = await db.select().from(connections);
 		expect(row?.accessTokenCiphertext).not.toContain(BANK_TOKEN);
 		expect(
 			await decryptToken(row?.accessTokenCiphertext ?? "", connection.id, ENCRYPTION_KEY),
 		).toBe(BANK_TOKEN);
-		expect(await db.select().from(transactions)).toHaveLength(1);
 	});
 
-	it("succeeds even when the first sync fails", async () => {
+	it("asks before connecting the same institution twice", async () => {
+		mockPlaid();
+		await connect();
+		const calls = mockPlaid();
+		const response = await exchange();
+		expect(response.status).toBe(409);
+		expect(await errorCode(response)).toBe("already_connected");
+		expect(calls).toEqual([]);
+		expect((await exchange({ allowDuplicate: true })).status).toBe(201);
+	});
+
+	it("recovers when the first sync fails", async () => {
 		mockPlaid("/accounts/get");
-		expect(await connect()).toMatchObject({ status: "active", accountCount: 0 });
+		await connect();
 		mockPlaid();
 		const response = await signedIn("POST", "/api/sync");
 		expect(syncResultDto.parse(await response.json()).results).toMatchObject([
@@ -126,7 +144,7 @@ describe("connecting a bank", () => {
 	it("keeps one connection when the same Item is exchanged again", async () => {
 		mockPlaid();
 		const first = await connect();
-		expect((await connect()).id).toBe(first.id);
+		expect((await connect({ allowDuplicate: true })).id).toBe(first.id);
 		expect(await db.select().from(connections)).toHaveLength(1);
 		expect(await db.select().from(transactions)).toHaveLength(1);
 	});
@@ -203,6 +221,24 @@ describe("managing connections", () => {
 		mockPlaid("/item/remove", "ITEM_NOT_FOUND");
 		expect((await signedIn("DELETE", `/api/connections/${id}`)).status).toBe(204);
 		expect(await db.select().from(connections)).toEqual([]);
+	});
+
+	it("can be forced to delete a connection whose token no longer works", async () => {
+		mockPlaid();
+		const { id } = await connect();
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		await db.update(connections).set({ accessTokenCiphertext: "unreadable" });
+		expect((await signedIn("DELETE", `/api/connections/${id}`)).status).toBe(502);
+		expect((await signedIn("DELETE", `/api/connections/${id}?force=true`)).status).toBe(204);
+		expect(await db.select().from(transactions)).toEqual([]);
+	});
+
+	it("is never served by a demo that was given this database", async () => {
+		mockPlaid();
+		await connect();
+		const response = await app.request("https://demo.example.com/api/transactions", {}, env);
+		expect(response.status).toBe(500);
+		expect(await response.text()).not.toContain("Corner Shop");
 	});
 
 	it("returns not_found for unknown connections", async () => {

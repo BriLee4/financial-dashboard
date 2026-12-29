@@ -95,7 +95,9 @@ function detectSeries(
 	const isVariable = last.amountCents > 0 || (!isFrequent && group.length >= 4);
 	const amounts = group.map((t) => t.amountCents);
 	const usual = median(amounts);
-	const tolerance = Math.abs(usual) * (isVariable ? 0.5 : isFrequent ? 0.05 : 0.2);
+	// Two similar payments a year apart prove little, such as two dinners. Two equal ones do.
+	const share = group.length < 3 ? 0 : isVariable ? 0.5 : isFrequent ? 0.05 : 0.2;
+	const tolerance = Math.abs(usual) * share;
 	if (!mostly(amounts, (amount) => Math.abs(amount - usual) <= tolerance)) {
 		return null;
 	}
