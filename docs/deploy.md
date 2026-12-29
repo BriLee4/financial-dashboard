@@ -1,0 +1,83 @@
+# Deploying
+
+There are two independent Workers built from the same code. Set up the demo first; it needs no secrets.
+
+## Demo
+
+1. Sign in:
+
+   ```bash
+   npx cf auth login
+   ```
+
+2. Create the database and copy the `uuid` it prints into `DATABASE_IDS.demo` in `cloudflare.config.ts`:
+
+   ```bash
+   npx cf d1 create --name financial-dashboard-demo
+   ```
+
+3. Apply migrations, using that ID:
+
+   ```bash
+   npx cf d1 migrations apply <demo-database-id>
+   ```
+
+4. Deploy:
+
+   ```bash
+   npx cf deploy
+   ```
+
+The first visit fills the empty database with fake data. A daily job keeps it current.
+
+### Automatic demo deploys
+
+Pushes to `main` deploy the demo once these are set in the GitHub repository settings:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` | Token limited to editing Workers scripts and D1 on your account |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | Your account ID |
+| Variable | `DEMO_D1_DATABASE_ID` | The demo database ID |
+| Variable | `DEPLOY_DEMO` | `true` |
+
+## Private app
+
+The private app is deployed by hand, so GitHub never holds credentials for the Worker with real bank data. Until Access is configured it rejects every request, so the order below never exposes anything.
+
+1. Create a second database and put its ID in `DATABASE_IDS.private`:
+
+   ```bash
+   npx cf d1 create --name financial-dashboard-private
+   ```
+
+   ```bash
+   npx cf d1 migrations apply <private-database-id>
+   ```
+
+2. Generate an encryption key. Keep a copy in a password manager; without it, every bank must be reconnected.
+
+   ```bash
+   openssl rand -base64 32
+   ```
+
+3. Copy `.dev.vars.example` to `.dev.vars.private` and fill it in. Git ignores this file. For the first deploy, use any non-empty placeholder for `ACCESS_AUD`.
+
+4. Deploy with those secrets:
+
+   ```bash
+   npx cf deploy --mode private --secrets-file .dev.vars.private
+   ```
+
+5. In the Cloudflare dashboard, open **Workers & Pages** > **financial-dashboard-private** > **Access** > **Protect this Worker behind Access**. Choose **All traffic** and a policy that allows only your email address.
+
+6. Copy the application's audience tag (AUD) into `ACCESS_AUD` in `.dev.vars.private` and deploy again with the same command.
+
+7. Check it: a private browser window should show the Access sign-in page, and signing in should open the app.
+
+## Plaid
+
+1. Start with `PLAID_ENV` set to `sandbox` in `cloudflare.config.ts` and your Sandbox secret. Plaid's test login is `user_good` / `pass_good`.
+2. In the Plaid dashboard, add the private app's URL as an allowed redirect URI. Banks that use OAuth, including Chase, Wells Fargo, Capital One and Schwab, need it.
+3. When ready for real accounts, confirm the dashboard offers the free Trial plan. It allows 10 connections in total, and removing one does not free its slot. Then change `PLAID_ENV` to `production`, update `PLAID_SECRET` and deploy.
+4. Connect one bank first and check its balances and transactions before adding the others.
