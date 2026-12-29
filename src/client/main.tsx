@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router/dom";
 import { ApiError } from "./api/client.ts";
 import { metaQuery } from "./api/queries.ts";
+import { ConnectionActionsProvider } from "./components/connection-actions.tsx";
 import { ToastProvider } from "./components/toast.tsx";
 import { router } from "./router.tsx";
 import "./index.css";
@@ -34,7 +35,9 @@ createRoot(root).render(
 	<StrictMode>
 		<QueryClientProvider client={queryClient}>
 			<ToastProvider>
-				<RouterProvider router={router} />
+				<ConnectionActionsProvider>
+					<RouterProvider router={router} />
+				</ConnectionActionsProvider>
 			</ToastProvider>
 		</QueryClientProvider>
 	</StrictMode>,

@@ -42,8 +42,8 @@ describe("detectRecurring", () => {
 				merchant: "Netflix",
 				categoryId: "services",
 				cadence: "monthly",
-				averageCents: -1549,
 				lastCents: -1549,
+				usualCents: -1549,
 				lastDate: "2026-06-04",
 				nextDate: "2026-07-04",
 				occurrences: 4,
@@ -84,7 +84,7 @@ describe("detectRecurring", () => {
 			TODAY,
 		);
 		expect(items).toMatchObject([
-			{ id: "acme:in:biweekly", averageCents: 333_333, categoryId: "income" },
+			{ id: "acme:in:biweekly", lastCents: 310_000, usualCents: 345_000, categoryId: "income" },
 		]);
 	});
 
@@ -139,9 +139,9 @@ describe("detectRecurring", () => {
 			],
 			TODAY,
 		);
-		expect(items.map((item) => [item.merchant, item.status])).toEqual([
-			["Spotify", "changed"],
-			["Electric", "active"],
+		expect(items.map((item) => [item.merchant, item.status, item.usualCents])).toEqual([
+			["Spotify", "changed", -1099],
+			["Electric", "active", -7600],
 		]);
 	});
 

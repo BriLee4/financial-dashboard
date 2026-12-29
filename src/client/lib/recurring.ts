@@ -12,10 +12,10 @@ export const CADENCE_LABELS = {
 	yearly: "Yearly",
 } as const;
 
-/** Spreads each item evenly over the year, so a yearly bill adds a twelfth. */
+/** Assumes each payment repeats at its last amount. Spreads each item evenly over the year, so a yearly bill adds a twelfth. */
 export function monthlyEstimate(items: Array<RecurringItem>): number {
 	return items.reduce(
-		(sum, item) => sum + Math.round((item.averageCents * PER_YEAR[item.cadence]) / 12),
+		(sum, item) => sum + Math.round((item.lastCents * PER_YEAR[item.cadence]) / 12),
 		0,
 	);
 }

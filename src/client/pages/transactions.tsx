@@ -21,6 +21,11 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 	const [seen, setSeen] = useState(value);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
+	// The timer must use the filters as they are when it fires, not as they were at the keystroke.
+	const latestOnChange = useRef(onChange);
+	useEffect(() => {
+		latestOnChange.current = onChange;
+	}, [onChange]);
 
 	if (value !== seen) {
 		setSeen(value);
@@ -45,7 +50,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 					const next = event.target.value;
 					setText(next);
 					clearTimeout(timer.current);
-					timer.current = setTimeout(() => onChange(next.trim()), SEARCH_DELAY_MS);
+					timer.current = setTimeout(() => latestOnChange.current(next.trim()), SEARCH_DELAY_MS);
 				}}
 				className="h-9 w-full rounded-md border border-line-strong bg-surface pr-3 pl-9 placeholder:text-ink-2"
 			/>
@@ -56,7 +61,8 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 export function Component() {
 	const { today } = useMeta();
 	const [params, setParams] = useSearchParams();
-	const accounts = useQuery(accountsQuery).data ?? [];
+	const { data: accounts = [], isPending: accountsPending } = useQuery(accountsQuery);
+	const [timesCleared, setTimesCleared] = useState(0);
 
 	const read = (name: FilterName) => params.get(name) ?? "";
 	const requestedMonth = read("month");
@@ -115,18 +121,29 @@ export function Component() {
 					onChange={(event) => setFilter("account", event.target.value)}
 				>
 					<option value="">All accounts</option>
+					{account && !accounts.some((option) => option.id === account) && (
+						<option value={account}>{accountsPending ? "\u2026" : "Unknown account"}</option>
+					)}
 					{accounts.map((option) => (
 						<option key={option.id} value={option.id}>
 							{accountLabel(option)}
 						</option>
 					))}
 				</Select>
-				<SearchField value={search} onChange={(value) => setFilter("search", value)} />
+				<SearchField
+					// Starting over drops a search that hasn't reached the URL yet.
+					key={timesCleared}
+					value={search}
+					onChange={(value) => setFilter("search", value)}
+				/>
 				{filtered && (
 					<Button
 						variant="ghost"
 						className="col-span-2 justify-self-start"
-						onClick={() => setParams({}, { replace: true, preventScrollReset: true })}
+						onClick={() => {
+							setTimesCleared(timesCleared + 1);
+							setParams({}, { replace: true, preventScrollReset: true });
+						}}
 					>
 						<X aria-hidden className="size-4" />
 						Clear filters

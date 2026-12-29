@@ -2,7 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { errorMessage } from "../api/client.ts";
+import { ApiError, errorMessage } from "../api/client.ts";
 import { cx } from "../lib/cx.ts";
 
 const BUTTON_VARIANTS = {
@@ -216,7 +216,14 @@ export function EmptyState({ children }: { children: ReactNode }) {
 	return <div className="px-4 py-8 text-center text-ink-2">{children}</div>;
 }
 
+/** The shell's banner explains an expired session, so nothing else needs to. */
+const isSessionError = (error: unknown) =>
+	error instanceof ApiError && error.code === "session_expired";
+
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+	if (isSessionError(error)) {
+		return <EmptyState>Not loaded, because you’re signed out.</EmptyState>;
+	}
 	return (
 		<div role="alert" className="flex flex-col items-center gap-3 px-4 py-8 text-center">
 			<p className="flex items-start gap-2">
@@ -228,18 +235,41 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => 
 	);
 }
 
-/**
- * Renders a query's loading, error, empty and loaded states. While a new month or range loads, the
- * previous content stays in place, dimmed, so the layout doesn't jump.
- */
+/** Shown above data that's still there although the latest request for it failed. */
+export function RefreshError({ query }: { query: UseQueryResult<unknown> }) {
+	if (!query.isRefetchError || isSessionError(query.error)) {
+		return null;
+	}
+	return (
+		<p className="pb-2 text-center text-xs text-ink-2">
+			Couldn’t refresh, so this may be out of date.{" "}
+			<button
+				type="button"
+				className="font-medium text-accent-ink hover:underline"
+				onClick={() => void query.refetch()}
+			>
+				Retry
+			</button>
+		</p>
+	);
+}
+
+/** Renders a query's loading, error, empty and loaded states. */
 export function QueryView<T>({
 	query,
 	skeleton,
+	previous = "hidden",
 	empty,
 	children,
 }: {
 	query: UseQueryResult<T>;
 	skeleton: ReactNode;
+	/**
+	 * What happens to placeholder data, kept from the previous month or range, while the new one
+	 * loads. Figures that would pass for the new month's are hidden: they only hold the space, so the
+	 * layout doesn't jump.
+	 */
+	previous?: "hidden" | "dimmed";
 	/** Return a message when there's nothing to show. */
 	empty?: (data: T) => ReactNode;
 	children: (data: T) => ReactNode;
@@ -255,12 +285,26 @@ export function QueryView<T>({
 		);
 	}
 	const message = empty?.(query.data);
+	const content = message ? <EmptyState>{message}</EmptyState> : children(query.data);
+	if (query.isPlaceholderData && previous === "hidden") {
+		return (
+			<div
+				role="status"
+				className="grid grid-cols-[minmax(0,1fr)] [&>*]:col-start-1 [&>*]:row-start-1"
+			>
+				<span className="sr-only">Loading</span>
+				<div>{skeleton}</div>
+				<div className="invisible">{content}</div>
+			</div>
+		);
+	}
 	return (
 		<div
 			aria-busy={query.isPlaceholderData}
-			className={cx("transition-opacity", query.isPlaceholderData && "opacity-50")}
+			className={cx("relative transition-opacity", query.isPlaceholderData && "opacity-50")}
 		>
-			{message ? <EmptyState>{message}</EmptyState> : children(query.data)}
+			<RefreshError query={query} />
+			{content}
 		</div>
 	);
 }

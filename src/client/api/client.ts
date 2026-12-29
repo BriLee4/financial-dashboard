@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { config } from "zod";
 import { errorDto } from "../../shared/contract.ts";
 import type { ErrorDto } from "../../shared/contract.ts";
+import { markSessionExpired } from "./session.ts";
 
 // zod compiles parsers with `new Function`, which the production CSP blocks.
 config({ jitless: true });
@@ -52,12 +53,14 @@ async function send(path: string, { method = "GET", query, body, signal }: Reque
 	if (response.ok) {
 		return response;
 	}
+	// From Cloudflare Access, or from the Worker when Access let through an expired token.
+	if (response.status === 401) {
+		markSessionExpired();
+		throw new ApiError("session_expired", "Your session has expired. Reload the page to sign in.");
+	}
 	const parsed = errorDto.safeParse(await response.json().catch(() => null));
 	if (parsed.success) {
 		throw new ApiError(parsed.data.error.code, parsed.data.error.message);
-	}
-	if (response.status === 401) {
-		throw new ApiError("session_expired", "Your session has expired. Reload the page to sign in.");
 	}
 	throw new ApiError("internal", `The server returned an error (${response.status}).`);
 }

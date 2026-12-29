@@ -1,7 +1,22 @@
 import { X } from "lucide-react";
-import { useLayoutEffect, useId, useRef } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import type { ReactNode, RefObject } from "react";
 import { IconButton } from "./ui.tsx";
+
+/**
+ * For a sheet that shows how its writes went: once the user has closed it, that has to be a toast.
+ * False from the moment the sheet that calls this is gone.
+ */
+export function useIsOpen(): RefObject<boolean> {
+	const isOpen = useRef(true);
+	useEffect(() => {
+		isOpen.current = true;
+		return () => {
+			isOpen.current = false;
+		};
+	}, []);
+	return isOpen;
+}
 
 /**
  * A modal panel: from the right on desktop, from the bottom on a phone. The native dialog element
@@ -18,6 +33,7 @@ export function Sheet({
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
 	const id = useId();
+	const pressedBackdrop = useRef(false);
 
 	// A layout effect, because its cleanup runs before React removes the dialog. Closing it any later
 	// would lose the focus return.
@@ -36,9 +52,13 @@ export function Sheet({
 				event.preventDefault();
 				onClose();
 			}}
+			// The dialog fills its own box, so a press on the element itself is on the backdrop.
+			onPointerDown={(event) => {
+				pressedBackdrop.current = event.target === event.currentTarget;
+			}}
 			onClick={(event) => {
-				// The dialog fills its own box, so a click on the element itself is the backdrop.
-				if (event.target === event.currentTarget) {
+				// Selecting text can end outside the sheet, which counts as a click on the dialog too.
+				if (pressedBackdrop.current && event.target === event.currentTarget) {
 					onClose();
 				}
 			}}

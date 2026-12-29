@@ -28,6 +28,8 @@ export default function NetWorthChart({ data }: { data: NetWorthDto }) {
 		Math.min(...data.map((point) => point.netWorthCents)),
 		Math.max(...data.map((point) => point.netWorthCents)),
 	);
+	const step = (values[1] ?? 0) - (values[0] ?? 0);
+	const labelLength = Math.max(...values.map((value) => formatMoneyAxis(value, step).length));
 	const longRange = daysBetween(first.date, last.date) > 120;
 
 	return (
@@ -49,10 +51,10 @@ export default function NetWorthChart({ data }: { data: NetWorthDto }) {
 				/>
 				<YAxis
 					{...axisProps}
-					width={52}
+					width={Math.max(52, labelLength * 7 + 6)}
 					domain={[values[0] ?? 0, values.at(-1) ?? 0]}
 					ticks={values}
-					tickFormatter={formatMoneyAxis}
+					tickFormatter={(value: number) => formatMoneyAxis(value, step)}
 				/>
 				<Tooltip
 					isAnimationActive={false}

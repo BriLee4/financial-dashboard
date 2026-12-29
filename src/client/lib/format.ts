@@ -44,16 +44,19 @@ export function formatMoney(
 	return sign === "always" ? `+${text}` : text;
 }
 
-const compact = new Intl.NumberFormat(LOCALE, {
-	style: "currency",
-	currency: "USD",
-	notation: "compact",
-	maximumFractionDigits: 1,
-});
-
-/** For chart axes: $0, $5K, $1.2M. */
-export function formatMoneyAxis(cents: number): string {
-	const text = compact.format(Math.abs(cents) / 100);
+/**
+ * For chart axes: $0, $5K, $1.2M. `step` is the distance between ticks; a small one needs more
+ * decimals to tell them apart, such as $1.21M and $1.22M.
+ */
+export function formatMoneyAxis(cents: number, step?: number): string {
+	const unit = Math.max(1, 1000 ** Math.floor(Math.log10(Math.max(1, Math.abs(cents) / 100)) / 3));
+	const digits = step ? Math.max(0, Math.ceil(Math.log10((unit * 100) / step))) : 1;
+	const text = new Intl.NumberFormat(LOCALE, {
+		style: "currency",
+		currency: "USD",
+		notation: "compact",
+		maximumFractionDigits: digits,
+	}).format(Math.abs(cents) / 100);
 	return cents < 0 ? MINUS + text : text;
 }
 

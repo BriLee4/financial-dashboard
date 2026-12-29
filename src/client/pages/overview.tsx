@@ -40,6 +40,7 @@ import {
 	formatPercentChange,
 	previousPeriodLabel,
 } from "../lib/format.ts";
+import { comparisonStart } from "../lib/net-worth.ts";
 
 const NetWorthChart = lazy(() => import("../charts/net-worth-chart.tsx"));
 const CashFlowChart = lazy(() => import("../charts/cash-flow-chart.tsx"));
@@ -65,20 +66,29 @@ function MoreLink({ to, children }: { to: string; children: ReactNode }) {
 }
 
 function NetWorthChange({ series }: { series: NetWorthDto }) {
-	const first = series[0];
+	const { data: accounts } = useQuery(accountsQuery);
 	const last = series.at(-1);
-	if (!first || !last || first.date === last.date) {
+	if (!accounts || !last) {
+		return <p>{"\u00a0"}</p>;
+	}
+	const start = comparisonStart(series, accounts);
+	if (!start) {
 		return <p className="text-ink-2">The trend starts once there are two days of balances.</p>;
 	}
-	const change = last.netWorthCents - first.netWorthCents;
-	const percent = formatPercentChange(first.netWorthCents, last.netWorthCents);
+	const { from, added } = start;
+	if (!from) {
+		return <p className="text-ink-2">No comparison yet, because {added} just added.</p>;
+	}
+	const change = last.netWorthCents - from.netWorthCents;
+	const percent = formatPercentChange(from.netWorthCents, last.netWorthCents);
 	return (
 		<p className="text-ink-2">
 			<span className={change < 0 ? "font-medium text-bad" : "font-medium text-good"}>
 				{change < 0 ? "Down" : "Up"} {formatMoney(change, { whole: true, sign: "never" })}
 				{percent && ` (${percent})`}
 			</span>{" "}
-			since {formatDate(first.date, "medium")}
+			since {formatDate(from.date, added ? "short" : "medium")}
+			{added && `, when ${added} added`}
 		</p>
 	);
 }
@@ -126,6 +136,7 @@ function NetWorthPanel() {
 		>
 			<QueryView
 				query={query}
+				previous="dimmed"
 				skeleton={
 					<div className="flex flex-col gap-3">
 						<Skeleton className="h-12 w-56" />
@@ -134,7 +145,16 @@ function NetWorthPanel() {
 						<Skeleton className="h-8 w-64" />
 					</div>
 				}
-				empty={(series) => series.length === 0 && "Connect an account to start tracking net worth."}
+				empty={(series) =>
+					series.length === 0 && (
+						<>
+							<Link to="/accounts" className="font-medium text-accent-ink hover:underline">
+								Connect an account
+							</Link>{" "}
+							to start tracking net worth.
+						</>
+					)
+				}
 			>
 				{(series) => (
 					<div className="flex flex-col gap-3">
@@ -189,7 +209,14 @@ function MonthPanel() {
 
 	return (
 		<Panel title={`${formatDate(month, "monthLong")} so far`}>
-			<QueryView query={summary} skeleton={<SkeletonRows rows={5} />}>
+			<QueryView
+				query={summary}
+				skeleton={<SkeletonRows rows={5} />}
+				empty={({ current, previous }) =>
+					[current, previous].every((row) => row.incomeCents === 0 && row.spendingCents === 0) &&
+					"No income or spending yet."
+				}
+			>
 				{({ current, previous }) => (
 					<dl className="flex flex-col divide-y divide-line">
 						<div className="pb-4">
@@ -324,10 +351,9 @@ function SpendingPanel() {
 					categories.every((row) => row.amountCents <= 0) && "No spending yet this month."
 				}
 			>
-				{({ categories, totalCents }) => (
+				{({ categories }) => (
 					<CategoryBars
 						rows={categories.filter((row) => row.amountCents > 0).slice(0, CATEGORIES_SHOWN)}
-						totalCents={totalCents}
 						linkTo={(id) => `/spending?category=${encodeURIComponent(id)}`}
 					/>
 				)}
@@ -343,13 +369,13 @@ function UpcomingPanel() {
 		<Panel
 			flush
 			title="Upcoming bills"
-			description={`Expected in the next ${UPCOMING_DAYS} days`}
+			description={`Next ${UPCOMING_DAYS} days, based on the last payment`}
 			actions={<MoreLink to="/recurring">All recurring</MoreLink>}
 		>
 			<QueryView query={query} skeleton={<SkeletonRows rows={UPCOMING_SHOWN} className="px-4" />}>
 				{(items) => {
 					const upcoming = items.filter(
-						(item) => item.averageCents < 0 && daysBetween(today, item.nextDate) <= UPCOMING_DAYS,
+						(item) => item.lastCents < 0 && daysBetween(today, item.nextDate) <= UPCOMING_DAYS,
 					);
 					if (upcoming.length === 0) {
 						return <EmptyState>No bills expected in the next {UPCOMING_DAYS} days.</EmptyState>;
@@ -367,7 +393,7 @@ function UpcomingPanel() {
 											{formatDate(item.nextDate, "short")}, {formatDaysAway(item.nextDate, today)}
 										</p>
 									</div>
-									<Amount cents={item.averageCents} />
+									<Amount cents={item.lastCents} />
 								</li>
 							))}
 						</ul>

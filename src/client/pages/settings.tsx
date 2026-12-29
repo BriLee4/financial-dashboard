@@ -28,21 +28,21 @@ function RuleForm() {
 	const { nameOf } = useCategories();
 	const [rule, setRule] = useState(NEW_RULE);
 
-	const submit = (event: FormEvent) => {
+	const submit = async (event: FormEvent) => {
 		event.preventDefault();
-		create.mutate(rule, {
-			onSuccess: ({ pattern, categoryId }) => {
-				setRule(NEW_RULE);
-				toast({ message: `Rule added: ${pattern} is now ${nameOf(categoryId)}.` });
-			},
-			onError: (error) => toast({ message: errorMessage(error) }),
-		});
+		try {
+			const { pattern, categoryId } = await create.mutateAsync(rule);
+			setRule(NEW_RULE);
+			toast({ message: `Rule added: ${pattern} is now ${nameOf(categoryId)}.` });
+		} catch (error) {
+			toast({ message: errorMessage(error) });
+		}
 	};
 
 	return (
 		<form
 			aria-label="Add a rule"
-			onSubmit={submit}
+			onSubmit={(event) => void submit(event)}
 			className="flex flex-wrap items-center gap-2 border-b border-line px-4 pt-1 pb-3"
 		>
 			<span className="text-ink-2">Merchant</span>
@@ -91,6 +91,15 @@ function RulesPanel() {
 	const toast = useToast();
 	const { nameOf } = useCategories();
 
+	const deleteRule = async (id: string) => {
+		try {
+			await remove.mutateAsync(id);
+			toast({ message: "Rule deleted." });
+		} catch (error) {
+			toast({ message: errorMessage(error) });
+		}
+	};
+
 	return (
 		<Panel
 			flush
@@ -122,12 +131,7 @@ function RulesPanel() {
 								<IconButton
 									label={`Delete the rule for ${rule.pattern}`}
 									disabled={remove.isPending}
-									onClick={() =>
-										remove.mutate(rule.id, {
-											onSuccess: () => toast({ message: "Rule deleted." }),
-											onError: (error) => toast({ message: errorMessage(error) }),
-										})
-									}
+									onClick={() => void deleteRule(rule.id)}
 								>
 									<Trash2 aria-hidden className="size-4" />
 								</IconButton>

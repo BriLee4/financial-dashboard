@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+	ArrowUpRight,
 	CalendarClock,
 	ChartNoAxesColumn,
 	Landmark,
@@ -9,17 +10,18 @@ import {
 	ReceiptText,
 	Settings,
 	Sun,
+	TriangleAlert,
 } from "lucide-react";
 import { Suspense } from "react";
-import { NavLink, Outlet, ScrollRestoration, useNavigation } from "react-router";
-import type { MetaDto } from "../../shared/contract.ts";
-import { metaQuery } from "../api/queries.ts";
+import { Link, NavLink, Outlet, ScrollRestoration, useNavigation } from "react-router";
+import { categoriesQuery, connectionsQuery, metaQuery } from "../api/queries.ts";
+import { useSessionExpired } from "../api/session.ts";
 import { cx } from "../lib/cx.ts";
-import { formatTimeAgo, formatTimestamp } from "../lib/format.ts";
 import { setTheme, useThemeChoice } from "../lib/theme.ts";
 import type { ThemeChoice } from "../lib/theme.ts";
 import { MetaProvider } from "./meta.tsx";
-import { ErrorState, IconButton, Segmented, Skeleton } from "./ui.tsx";
+import { SyncedTime } from "./synced-time.tsx";
+import { Button, ErrorState, IconButton, Segmented, Skeleton } from "./ui.tsx";
 
 export const REPO_URL = "https://github.com/BriLee4/financial-dashboard";
 
@@ -75,26 +77,50 @@ function DemoBadge() {
 			target="_blank"
 			rel="noreferrer"
 			title="Every number here is made up. View the source on GitHub."
-			className="inline-flex h-6 items-center rounded-full border border-line-strong px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink"
+			className="inline-flex h-6 items-center gap-1 rounded-full border border-line-strong px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink"
 		>
-			Demo data
-			<span className="sr-only">: view the source on GitHub</span>
+			<span>
+				Demo<span className="max-sm:hidden"> data</span> · GitHub
+			</span>
+			<ArrowUpRight aria-hidden className="size-3" />
 		</a>
 	);
 }
 
-function LastSynced({ meta }: { meta: MetaDto }) {
-	if (!meta.lastSyncedAt) {
-		return <span className="truncate text-xs text-ink-2">Not synced yet</span>;
-	}
+/** Says so on every page when a bank has stopped updating, because old figures look like new ones. */
+function useBanksNeedingAttention(isPrivate: boolean): number {
+	const { data = [] } = useQuery({ ...connectionsQuery, enabled: isPrivate });
+	return data.filter((connection) => connection.status !== "active").length;
+}
+
+function AttentionLink({ banks }: { banks: number }) {
 	return (
-		<time
-			dateTime={meta.lastSyncedAt}
-			title={formatTimestamp(meta.lastSyncedAt)}
-			className="truncate text-xs text-ink-2"
+		<Link
+			to="/accounts"
+			className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium hover:underline"
 		>
-			Synced {formatTimeAgo(meta.lastSyncedAt)}
-		</time>
+			<TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warn-mark" />
+			<span className="truncate">
+				{banks} bank{banks === 1 ? " needs" : "s need"} attention
+			</span>
+		</Link>
+	);
+}
+
+function SessionBanner() {
+	return (
+		<div
+			role="alert"
+			className="sticky top-12 z-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-b border-line-strong bg-surface px-4 py-2 lg:top-0"
+		>
+			<p className="flex items-center gap-2 font-medium">
+				<TriangleAlert aria-hidden className="size-4 shrink-0 text-warn-mark" />
+				Your session has expired. Reload to sign in again.
+			</p>
+			<Button variant="primary" onClick={() => window.location.reload()}>
+				Reload
+			</Button>
+		</div>
 	);
 }
 
@@ -118,6 +144,10 @@ export function PageSkeleton() {
 export function Shell() {
 	const metaResult = useQuery(metaQuery);
 	const meta = metaResult.data;
+	const banks = useBanksNeedingAttention(meta?.mode === "private");
+	const sessionExpired = useSessionExpired();
+	// Only watches: the pages that show category names request them.
+	const categories = useQuery({ ...categoriesQuery, enabled: false });
 	const navigating = useNavigation().state !== "idle";
 
 	return (
@@ -148,7 +178,8 @@ export function Shell() {
 					</nav>
 					<div className="flex flex-col items-start gap-3 border-t border-line px-2.5 pt-3 pb-1">
 						{meta?.mode === "demo" && <DemoBadge />}
-						{meta && <LastSynced meta={meta} />}
+						{banks > 0 && <AttentionLink banks={banks} />}
+						{meta && <SyncedTime at={meta.lastSyncedAt} className="truncate text-xs text-ink-2" />}
 						<ThemeToggle />
 					</div>
 				</div>
@@ -157,7 +188,11 @@ export function Shell() {
 			<header className="sticky top-0 z-20 flex h-12 items-center gap-1 border-b border-line bg-surface pr-1.5 pl-4 lg:hidden">
 				<div className="mr-auto flex min-w-0 items-center gap-3">
 					{meta?.mode === "demo" && <DemoBadge />}
-					{meta && <LastSynced meta={meta} />}
+					{banks > 0 ? (
+						<AttentionLink banks={banks} />
+					) : (
+						meta && <SyncedTime at={meta.lastSyncedAt} className="truncate text-xs text-ink-2" />
+					)}
 				</div>
 				<ThemeCycleButton />
 				<NavLink
@@ -174,6 +209,8 @@ export function Shell() {
 				</NavLink>
 			</header>
 
+			{sessionExpired && <SessionBanner />}
+
 			<main
 				id="main"
 				tabIndex={-1}
@@ -182,6 +219,12 @@ export function Shell() {
 			>
 				{meta ? (
 					<MetaProvider value={meta}>
+						{/* Without them, categories have no names on any page. */}
+						{categories.isLoadingError && !sessionExpired && (
+							<div className="mb-4 rounded-lg border border-line bg-surface">
+								<ErrorState error={categories.error} onRetry={() => void categories.refetch()} />
+							</div>
+						)}
 						<Suspense fallback={<PageSkeleton />}>
 							<Outlet />
 						</Suspense>

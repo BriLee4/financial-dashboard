@@ -2,24 +2,13 @@ import { useQueries } from "@tanstack/react-query";
 import { Building2, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import type {
-	AccountDto,
-	ConnectionDto,
-	ExchangeInput,
-	LinkTokenInput,
-	SyncResultDto,
-} from "../../shared/contract.ts";
+import type { AccountDto, ConnectionDto } from "../../shared/contract.ts";
 import { ApiError, errorMessage } from "../api/client.ts";
-import {
-	accountsQuery,
-	connectionsQuery,
-	useDisconnect,
-	useExchange,
-	useLinkToken,
-	useSync,
-} from "../api/queries.ts";
+import { accountsQuery, connectionsQuery, useDisconnect } from "../api/queries.ts";
+import { useConnectionActions } from "../components/connection-actions.tsx";
 import { useMeta } from "../components/meta.tsx";
-import { Sheet } from "../components/sheet.tsx";
+import { Sheet, useIsOpen } from "../components/sheet.tsx";
+import { SyncedTime } from "../components/synced-time.tsx";
 import { useToast } from "../components/toast.tsx";
 import {
 	Badge,
@@ -27,156 +16,14 @@ import {
 	EmptyState,
 	ErrorState,
 	PageHeader,
+	RefreshError,
 	SkeletonRows,
 } from "../components/ui.tsx";
 import { accountLabel } from "../lib/accounts.ts";
-import { formatMoney, formatTimeAgo, formatTimestamp } from "../lib/format.ts";
-import type { LinkSession } from "../lib/plaid.ts";
-import { clearLinkSession, openPlaidLink, readLinkSession, saveLinkSession } from "../lib/plaid.ts";
-
-interface DuplicateQuestion {
-	institutionName: string;
-	answer: (add: boolean) => void;
-}
-
-type SyncResults = SyncResultDto["results"];
-
-function describeSync(results: SyncResults): string {
-	const failed = results.find((result) => result.status === "error");
-	if (failed) {
-		return failed.error ?? "The sync didn't finish. Try again later.";
-	}
-	if (results.length > 0 && results.every((result) => result.status === "skipped")) {
-		return "A sync is already running.";
-	}
-	const added = results.reduce((sum, result) => sum + result.added, 0);
-	const summary = added === 0 ? "No new transactions." : `Added ${countTransactions(added)}.`;
-	return results.some((result) => result.status === "partial")
-		? `${summary} The bank hasn't sent everything yet, so sync again in a few minutes.`
-		: summary;
-}
-
-function countTransactions(count: number): string {
-	return `${count.toLocaleString("en-US")} transaction${count === 1 ? "" : "s"}`;
-}
-
-/** Stands in for a connection's ID while all of them sync. */
-const ALL = "all";
-
-/** Connecting, repairing and syncing. Results are reported as toasts. */
-function useConnectionActions() {
-	const toast = useToast();
-	const { mutateAsync: createLinkToken } = useLinkToken();
-	const { mutateAsync: exchange } = useExchange();
-	const { mutateAsync: sync } = useSync();
-	const [linking, setLinking] = useState(false);
-	/** Set while asking whether to add an institution that is already connected. */
-	const [duplicate, setDuplicate] = useState<DuplicateQuestion | null>(null);
-	/** What each running sync is doing, by connection ID. Several can run at once. */
-	const [progress, setProgress] = useState<Readonly<Record<string, string>>>({});
-
-	const showError = (error: unknown) =>
-		toast({
-			// Errors from the Plaid module are written for the user too.
-			message:
-				error instanceof ApiError || !(error instanceof Error)
-					? errorMessage(error)
-					: error.message,
-		});
-
-	const report = (id: string, text: string) =>
-		setProgress((current) => ({ ...current, [id]: text }));
-
-	const runSync = async (connectionId: string | null, doneMessage?: string) => {
-		const own = connectionId ?? ALL;
-		report(own, "Syncing\u2026");
-		try {
-			const results = await sync({
-				connectionId,
-				onProgress: (id, added) =>
-					report(
-						id,
-						added > 0
-							? `Fetching history: ${countTransactions(added)} so far\u2026`
-							: "Waiting for the bank to send transactions. This can take a minute or two.",
-					),
-			});
-			const finished = results.every(({ status }) => status === "ok");
-			toast({ message: (finished && doneMessage) || describeSync(results) });
-		} catch (error) {
-			showError(error);
-		} finally {
-			setProgress((current) =>
-				connectionId === null
-					? {}
-					: Object.fromEntries(Object.entries(current).filter(([id]) => id !== own)),
-			);
-		}
-	};
-
-	/** Resolves with the new connection's ID, or null if the user decides against a duplicate. */
-	const addConnection = async (linked: ExchangeInput): Promise<string | null> => {
-		try {
-			return (await exchange(linked)).id;
-		} catch (error) {
-			if (!(error instanceof ApiError) || error.code !== "already_connected") {
-				throw error;
-			}
-		}
-		const confirmed = await new Promise<boolean>((resolve) => {
-			setDuplicate({ institutionName: linked.institutionName, answer: resolve });
-		});
-		setDuplicate(null);
-		return confirmed ? (await exchange({ ...linked, allowDuplicate: true })).id : null;
-	};
-
-	/** Runs Plaid Link, then syncs in the background so another bank can be linked meanwhile. */
-	const link = async (getSession: () => Promise<LinkSession>, redirectUri?: string) => {
-		setLinking(true);
-		try {
-			const { token, connectionId } = await getSession();
-			const linked = await openPlaidLink(token, redirectUri);
-			if (linked) {
-				// A repaired connection keeps its access token, so there's nothing to exchange.
-				const id = connectionId ?? (await addConnection(linked));
-				if (id === null) {
-					return;
-				}
-				toast({ message: `${linked.institutionName} is connected.` });
-				void runSync(id, `${linked.institutionName} is connected and up to date.`);
-			}
-		} catch (error) {
-			showError(error);
-		} finally {
-			clearLinkSession();
-			setLinking(false);
-		}
-	};
-
-	return {
-		linking,
-		duplicate,
-		progress,
-		sync: runSync,
-		connect: (input: LinkTokenInput) =>
-			link(async () => {
-				const { linkToken: token } = await createLinkToken(input);
-				return saveLinkSession({ token, connectionId: input.connectionId });
-			}),
-		/** After a bank's own sign-in page sends the browser back here. */
-		resume: (returnUrl: string) =>
-			link(async () => {
-				const session = readLinkSession();
-				if (!session) {
-					throw new Error("That bank sign-in has expired. Start connecting again.");
-				}
-				return session;
-			}, returnUrl),
-	};
-}
+import { formatMoney } from "../lib/format.ts";
 
 /** A line under the institution's name when its data is on the way. */
-function syncNote(connection: ConnectionDto, progress: string | undefined): string | null {
+function syncNote(connection: ConnectionDto, progress: string | null): string | null {
 	if (progress) {
 		return progress;
 	}
@@ -188,26 +35,6 @@ function syncNote(connection: ConnectionDto, progress: string | undefined): stri
 		: null;
 }
 
-function DuplicateSheet({ institutionName, answer }: DuplicateQuestion) {
-	return (
-		<Sheet title={`Add ${institutionName} again?`} onClose={() => answer(false)}>
-			<p>
-				{institutionName} is already connected. Adding the same accounts again counts their balances
-				and transactions twice.
-			</p>
-			<p className="text-ink-2">
-				Continue only if this is a different login, or it has different accounts.
-			</p>
-			<div className="flex flex-wrap gap-2">
-				<Button onClick={() => answer(false)}>Don’t add</Button>
-				<Button variant="ghost" onClick={() => answer(true)}>
-					Add anyway
-				</Button>
-			</div>
-		</Sheet>
-	);
-}
-
 function DisconnectSheet({
 	connection,
 	onClose,
@@ -217,16 +44,25 @@ function DisconnectSheet({
 }) {
 	const toast = useToast();
 	const disconnect = useDisconnect();
-	const remove = (force: boolean) =>
-		disconnect.mutate(
-			{ id: connection.id, force },
-			{
-				onSuccess: () => {
-					toast({ message: `${connection.institutionName} disconnected.` });
-					onClose();
-				},
-			},
-		);
+	const isOpen = useIsOpen();
+	const remove = async (force: boolean) => {
+		try {
+			await disconnect.mutateAsync({ id: connection.id, force });
+			toast({ message: `${connection.institutionName} disconnected.` });
+			if (isOpen.current) {
+				onClose();
+			}
+		} catch (error) {
+			// An open sheet shows it below.
+			if (!isOpen.current) {
+				toast({ message: errorMessage(error) });
+			}
+		}
+	};
+	// Only when the bank refuses. For anything else, removing the data here would leave the bank's
+	// access in place for no reason.
+	const canForce =
+		disconnect.error instanceof ApiError && disconnect.error.code === "provider_error";
 	return (
 		<Sheet title={`Disconnect ${connection.institutionName}?`} onClose={onClose}>
 			<p>
@@ -239,17 +75,21 @@ function DisconnectSheet({
 			{disconnect.isError && (
 				<div role="alert" className="flex flex-col items-start gap-2">
 					<p>{errorMessage(disconnect.error)}</p>
-					<p className="text-ink-2">
-						If trying again doesn’t help, you can remove the data here without ending the bank’s
-						access. Then end it on the bank’s website, under connected apps.
-					</p>
-					<Button disabled={disconnect.isPending} onClick={() => remove(true)}>
-						Remove without ending access
-					</Button>
+					{canForce && (
+						<>
+							<p className="text-ink-2">
+								If trying again doesn’t help, you can remove the data here without ending the bank’s
+								access. Then end it on the bank’s website, under connected apps.
+							</p>
+							<Button disabled={disconnect.isPending} onClick={() => void remove(true)}>
+								Remove without ending access
+							</Button>
+						</>
+					)}
 				</div>
 			)}
 			<div className="flex flex-wrap gap-2">
-				<Button variant="danger" disabled={disconnect.isPending} onClick={() => remove(false)}>
+				<Button variant="danger" disabled={disconnect.isPending} onClick={() => void remove(false)}>
 					{disconnect.isPending ? "Disconnecting\u2026" : "Disconnect"}
 				</Button>
 				<Button onClick={onClose}>Cancel</Button>
@@ -315,8 +155,7 @@ export function Component() {
 	}, [returnedFromBank, navigate]);
 
 	const failed = [accounts, connections].find((query) => query.isError && !query.data);
-	const syncingAll = ALL in actions.progress;
-	const syncing = Object.keys(actions.progress).length > 0;
+	const { syncing, syncingAll } = actions;
 	const describedBy = readOnly ? noteId : undefined;
 
 	return (
@@ -357,6 +196,8 @@ export function Component() {
 				</p>
 			)}
 
+			<RefreshError query={accounts.isRefetchError ? accounts : connections} />
+
 			{failed ? (
 				<ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
 			) : !accounts.data || !connections.data ? (
@@ -371,8 +212,8 @@ export function Component() {
 					{connections.data.map((connection) => {
 						const status = STATUS[connection.status];
 						const own = accounts.data.filter((account) => account.connectionId === connection.id);
-						const progress = actions.progress[connection.id];
-						const busy = syncingAll || progress !== undefined;
+						const progress = actions.progressOf(connection.id);
+						const busy = progress !== null;
 						const note = syncNote(connection, progress);
 						return (
 							<section
@@ -386,16 +227,7 @@ export function Component() {
 										{status && <Badge tone={status.tone}>{status.badge}</Badge>}
 									</div>
 									<p className="text-xs text-ink-2">
-										{connection.lastSyncedAt ? (
-											<time
-												dateTime={connection.lastSyncedAt}
-												title={formatTimestamp(connection.lastSyncedAt)}
-											>
-												Synced {formatTimeAgo(connection.lastSyncedAt)}
-											</time>
-										) : (
-											"Not synced yet"
-										)}
+										<SyncedTime at={connection.lastSyncedAt} />
 									</p>
 									<p role="status" className={note ? "mt-1" : "sr-only"}>
 										{note}
@@ -444,7 +276,6 @@ export function Component() {
 					})}
 				</div>
 			)}
-			{actions.duplicate && <DuplicateSheet {...actions.duplicate} />}
 			{disconnecting && (
 				<DisconnectSheet connection={disconnecting} onClose={() => setDisconnecting(null)} />
 			)}

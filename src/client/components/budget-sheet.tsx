@@ -7,7 +7,7 @@ import { useSaveBudgets } from "../api/queries.ts";
 import { parseDollars } from "../lib/budgets.ts";
 import { formatMoney } from "../lib/format.ts";
 import { useCategories } from "./category-select.tsx";
-import { Sheet } from "./sheet.tsx";
+import { Sheet, useIsOpen } from "./sheet.tsx";
 import { useToast } from "./toast.tsx";
 import { Button } from "./ui.tsx";
 
@@ -31,13 +31,14 @@ export function BudgetSheet({
 	const { categories } = useCategories();
 	const save = useSaveBudgets();
 	const toast = useToast();
+	const isOpen = useIsOpen();
 	const ids = useId();
 	const [texts, setTexts] = useState<Readonly<Record<string, string>>>(() =>
 		Object.fromEntries(budgets.map((row) => [row.categoryId, toFieldText(row.amountCents)])),
 	);
 
 	// Only reached once every field is valid: the browser points out the first that isn't.
-	const submit = (event: FormEvent) => {
+	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		const current = new Map(budgets.map((row) => [row.categoryId, row.amountCents]));
 		const changes = Object.entries(texts)
@@ -47,12 +48,18 @@ export function BudgetSheet({
 			onClose();
 			return;
 		}
-		save.mutate(changes, {
-			onSuccess: () => {
-				toast({ message: "Budgets saved." });
+		try {
+			await save.mutateAsync(changes);
+			toast({ message: "Budgets saved." });
+			if (isOpen.current) {
 				onClose();
-			},
-		});
+			}
+		} catch (error) {
+			// An open sheet shows it below the fields.
+			if (!isOpen.current) {
+				toast({ message: errorMessage(error) });
+			}
+		}
 	};
 
 	return (
@@ -60,7 +67,7 @@ export function BudgetSheet({
 			<p className="text-ink-2">
 				The same amount applies to every month. Leave a category blank for no budget.
 			</p>
-			<form className="flex flex-col gap-2" onSubmit={submit}>
+			<form className="flex flex-col gap-2" onSubmit={(event) => void submit(event)}>
 				{categories
 					.filter((category) => category.kind === "expense")
 					.map(({ id, name }) => (

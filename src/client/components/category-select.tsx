@@ -35,7 +35,9 @@ export function CategorySelect({
 	return (
 		<Select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
 			{allLabel && <option value="">{allLabel}</option>}
-			{categories.length === 0 && value !== "" && <option value={value}>{"\u2026"}</option>}
+			{value !== "" && !categories.some((category) => category.id === value) && (
+				<option value={value}>{categories.length === 0 ? "\u2026" : "Unknown category"}</option>
+			)}
 			{GROUPS.map(({ kind, label }) => (
 				<optgroup key={kind} label={label}>
 					{categories

@@ -41,10 +41,10 @@ function RecurringRow({ item }: { item: RecurringItem }) {
 				<span className="text-ink-2">, {formatDaysAway(item.nextDate, today)}</span>
 			</p>
 			<div className="row-span-2 text-right md:col-start-3 md:row-span-1">
-				<Amount cents={item.averageCents} />
+				<Amount cents={item.lastCents} />
 				{item.status === "changed" && (
 					<p className="text-xs text-ink-2 tabular-nums">
-						Last {formatMoney(item.lastCents, { sign: "always" })}
+						Usually {formatMoney(item.usualCents, { sign: "always" })}
 					</p>
 				)}
 			</div>
@@ -62,7 +62,7 @@ function RecurringPanel({
 	empty: string;
 }) {
 	return (
-		<Panel flush title={title} description="Average amount per payment">
+		<Panel flush title={title} description="Amount of the last payment">
 			{items.length === 0 ? (
 				<EmptyState>{empty}</EmptyState>
 			) : (
@@ -81,7 +81,8 @@ function Estimate({ label, cents }: { label: string; cents: number }) {
 		<div className="min-w-0 rounded-lg border border-line bg-surface px-4 py-3">
 			<dt className="text-ink-2">{label}</dt>
 			<dd>
-				<Figure cents={cents} sign="always" className="text-xl sm:text-2xl" />
+				<Figure cents={cents} sign="always" className="block text-xl sm:text-2xl" />
+				<span className="text-xs text-ink-2">Based on last payments</span>
 			</dd>
 		</div>
 	);
@@ -104,8 +105,8 @@ export function Component() {
 				}
 			>
 				{(items) => {
-					const bills = items.filter((item) => item.averageCents < 0);
-					const income = items.filter((item) => item.averageCents >= 0);
+					const bills = items.filter((item) => item.lastCents < 0);
+					const income = items.filter((item) => item.lastCents >= 0);
 					return (
 						<div className="flex flex-col gap-4">
 							<dl className="grid grid-cols-2 gap-4">

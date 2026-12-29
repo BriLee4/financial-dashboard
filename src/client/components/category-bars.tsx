@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { CategoryRow } from "../lib/budgets.ts";
 import { cx } from "../lib/cx.ts";
 import { formatMoney } from "../lib/format.ts";
+import { useIsDesktop } from "../lib/media.ts";
 import { useCategories } from "./category-select.tsx";
 
 export function ChangeText({ row }: { row: CategoryRow }) {
@@ -30,10 +31,12 @@ export function CategoryLink({
 	className: string;
 	children: ReactNode;
 }) {
+	const isDesktop = useIsDesktop();
 	return (
 		<Link
 			to={to}
-			preventScrollReset={selected !== undefined}
+			// On a phone the category replaces the list, so it has to start at the top.
+			preventScrollReset={selected !== undefined && isDesktop}
 			aria-current={selected || undefined}
 			className={cx(
 				"block px-4 hover:bg-hover",
@@ -47,7 +50,7 @@ export function CategoryLink({
 }
 
 function shareText(amountCents: number, totalCents: number): string {
-	if (amountCents <= 0 || totalCents <= 0) {
+	if (amountCents <= 0) {
 		return "";
 	}
 	const percent = Math.round((amountCents / totalCents) * 100);
@@ -60,14 +63,12 @@ export function CategoryBars({
 	totalCents,
 	linkTo,
 	selectedId,
-	detailed = false,
 }: {
 	rows: Array<CategoryRow>;
-	totalCents: number;
+	/** Of every category with spending. Given, rows show their share of it and how they changed. */
+	totalCents?: number;
 	linkTo: (categoryId: string) => string;
 	selectedId?: string;
-	/** Adds the share of spending and the change from the previous period. */
-	detailed?: boolean;
 }) {
 	const { nameOf } = useCategories();
 	const largest = Math.max(1, ...rows.map((row) => row.amountCents));
@@ -79,7 +80,7 @@ export function CategoryBars({
 					<CategoryLink
 						to={linkTo(row.categoryId)}
 						selected={selectedId === undefined ? undefined : row.categoryId === selectedId}
-						className={detailed ? "py-2.5" : "py-2"}
+						className={totalCents !== undefined ? "py-2.5" : "py-2"}
 					>
 						<span
 							className={cx(
@@ -99,7 +100,7 @@ export function CategoryBars({
 								/>
 							)}
 						</span>
-						{detailed && (
+						{totalCents !== undefined && (
 							<span className="mt-1.5 flex justify-between gap-3 text-xs text-ink-2 tabular-nums">
 								<span>
 									{shareText(row.amountCents, totalCents)}

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { BudgetDto, MetaDto, SpendingDto } from "../src/shared/contract.ts";
+import { budgetInput } from "../src/shared/contract.ts";
+import type { BudgetDto, SpendingDto } from "../src/shared/contract.ts";
+import { openPrivate } from "./helpers/private-app.ts";
 
 const spend = (categoryId: string, amountCents: number) => ({
 	categoryId,
@@ -9,57 +11,45 @@ const spend = (categoryId: string, amountCents: number) => ({
 	transactionCount: 1,
 });
 
-/** Answers as a private app would, on top of the demo's real API. */
-async function openPrivate(page: Page, path: string): Promise<Array<string>> {
-	const writes: Array<string> = [];
+/** With budgets that can be changed, and spending to compare them with. */
+async function openBudgets(page: Page, path: string): Promise<Array<string>> {
 	const budgets = new Map([
 		["dining", 40_000],
 		["travel", 10_000],
 	]);
-	const meta: MetaDto = {
-		mode: "private",
-		readOnly: false,
-		userEmail: null,
-		today: "2026-12-10",
-		lastSyncedAt: null,
-	};
 	const spending: SpendingDto = {
 		month: "2026-12",
 		totalCents: 80_000,
 		categories: [spend("dining", 45_000), spend("groceries", 35_000)],
 	};
-	await page.route("**/api/meta", (route) => route.fulfill({ json: meta }));
-	await page.route("**/api/spending?*", (route) => route.fulfill({ json: spending }));
-	await page.route(/\/api\/(budgets|rules)/, async (route) => {
-		const request = route.request();
-		const [, , resource, id = ""] = new URL(request.url()).pathname.split("/");
-		if (request.method() !== "GET") {
-			writes.push(`${request.method()} ${id || resource} ${request.postData() ?? ""}`.trim());
+	return openPrivate(page, path, ({ method, path: apiPath, body }) => {
+		const [, resource, id = ""] = apiPath.split("/");
+		if (resource === "spending") {
+			return { json: spending };
 		}
 		if (resource === "rules") {
-			return request.method() === "GET"
-				? route.fulfill({ json: [] })
-				: route.fulfill({ status: 201, json: { id: "r1", ...request.postDataJSON() } });
+			return method === "GET" ? { json: [] } : { status: 201, json: { id: "r1", ...body } };
 		}
-		if (request.method() === "DELETE") {
+		if (resource !== "budgets") {
+			return undefined;
+		}
+		if (method === "DELETE") {
 			budgets.delete(id);
-			return route.fulfill({ status: 204 });
+			return { status: 204 };
 		}
-		if (request.method() === "PUT") {
-			const { amountCents } = request.postDataJSON();
+		if (method === "PUT") {
+			const { amountCents } = budgetInput.parse(body);
 			budgets.set(id, amountCents);
-			return route.fulfill({ json: { categoryId: id, amountCents } satisfies BudgetDto });
+			return { json: { categoryId: id, amountCents } satisfies BudgetDto };
 		}
-		return route.fulfill({
+		return {
 			json: Array.from(budgets, ([categoryId, amountCents]) => ({ categoryId, amountCents })),
-		});
+		};
 	});
-	await page.goto(path);
-	return writes;
 }
 
 test("budgets show progress, and can be changed with the keyboard", async ({ page }) => {
-	const writes = await openPrivate(page, "/spending");
+	const writes = await openBudgets(page, "/spending");
 	const panel = page.getByRole("region", { name: "By category" });
 	const list = panel.getByRole("list", { name: "Budgets" });
 	await expect(list.getByRole("link", { name: /Dining/ })).toContainText("$50.00 over");
@@ -86,9 +76,9 @@ test("budgets show progress, and can be changed with the keyboard", async ({ pag
 	await expect(sheet).toBeHidden();
 	await expect(edit).toBeFocused();
 	expect(writes).toEqual([
-		'PUT dining {"amountCents":50000}',
-		"DELETE travel",
-		'PUT groceries {"amountCents":100010}',
+		'PUT /budgets/dining {"amountCents":50000}',
+		"DELETE /budgets/travel",
+		'PUT /budgets/groceries {"amountCents":100010}',
 	]);
 	await expect(list.getByRole("link", { name: /Dining/ })).toContainText("$50.00 left");
 	await expect(list.getByRole("link", { name: /Groceries/ })).toContainText("of $1,000.10");
@@ -110,7 +100,7 @@ test("the demo has budgets and explains that changes aren't saved", async ({ pag
 });
 
 test("a rule can be added by hand", async ({ page }) => {
-	const writes = await openPrivate(page, "/settings");
+	const writes = await openBudgets(page, "/settings");
 	const form = page.getByRole("form", { name: "Add a rule" });
 	const text = form.getByLabel("Merchant text");
 	await form.getByLabel("Match type").selectOption({ label: "is exactly" });
@@ -124,6 +114,6 @@ test("a rule can be added by hand", async ({ page }) => {
 	await expect(page.getByText("Rule added: Corner Fig is now Dining.")).toBeVisible();
 	await expect(text).toHaveValue("");
 	expect(writes).toEqual([
-		'POST rules {"matchType":"exact","pattern":"Corner Fig","categoryId":"dining"}',
+		'POST /rules {"matchType":"exact","pattern":"Corner Fig","categoryId":"dining"}',
 	]);
 });

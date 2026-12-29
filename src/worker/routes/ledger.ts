@@ -21,6 +21,7 @@ import { createDb } from "../db/client.ts";
 import type { Db } from "../db/client.ts";
 import {
 	accounts,
+	balanceSnapshots as snapshots,
 	budgets,
 	categories,
 	categoryRules,
@@ -50,6 +51,9 @@ ledgerRoutes.get("/accounts", async (c) => {
 			currency: accounts.currency,
 			balanceCents: accounts.balanceCents,
 			availableCents: accounts.availableCents,
+			trackedSince: sql<
+				string | null
+			>`(SELECT min(${snapshots.date}) FROM ${snapshots} WHERE ${snapshots.accountId} = ${accounts.id})`,
 		})
 		.from(accounts)
 		.innerJoin(connections, eq(connections.id, accounts.connectionId))
@@ -164,6 +168,15 @@ ledgerRoutes.post("/rules", validate("json", ruleInput), async (c) => {
 	const rule: RuleDto = { id: crypto.randomUUID(), ...c.req.valid("json") };
 	findCategory(rule.categoryId);
 	await db.batch([
+		// The older rule could never apply again. Compares like the matching in domain/rules.ts.
+		db
+			.delete(categoryRules)
+			.where(
+				and(
+					eq(categoryRules.matchType, rule.matchType),
+					sql`lower(${categoryRules.pattern}) = lower(${rule.pattern})`,
+				),
+			),
 		db.insert(categoryRules).values({ ...rule, createdAt: new Date().toISOString() }),
 		applyAllRulesStatement(db),
 	]);

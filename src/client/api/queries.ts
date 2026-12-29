@@ -1,4 +1,5 @@
 import {
+	hashKey,
 	infiniteQueryOptions,
 	keepPreviousData,
 	queryOptions,
@@ -34,7 +35,7 @@ import type {
 	TransactionsPageDto,
 	TransactionsQuery,
 } from "../../shared/contract.ts";
-import { ApiError, request, requestEmpty } from "./client.ts";
+import { ApiError, errorMessage, request, requestEmpty } from "./client.ts";
 
 export type TransactionFilters = Pick<
 	TransactionsQuery,
@@ -120,18 +121,23 @@ export const recurringQuery = queryOptions({
 	queryFn: ({ signal }) => request(recurringDto, "/recurring", { signal }),
 });
 
-export const transactionsQuery = (filters: TransactionFilters, limit = 50) =>
-	infiniteQueryOptions({
-		queryKey: [...keys.transactions, filters, limit],
+export const transactionsQuery = ({ search, ...filters }: TransactionFilters, limit = 50) => {
+	const scope = [...keys.transactions, limit, filters];
+	return infiniteQueryOptions({
+		queryKey: [...scope, search ?? null],
 		queryFn: ({ pageParam, signal }) =>
 			request(transactionsPageDto, "/transactions", {
-				query: { ...filters, limit, cursor: pageParam },
+				query: { ...filters, search, limit, cursor: pageParam },
 				signal,
 			}),
 		initialPageParam: undefined as string | undefined,
 		getNextPageParam: (page) => page.nextCursor ?? undefined,
-		placeholderData: keepPreviousData,
+		// While a search is being typed, the last results stay. After any other change they could pass
+		// for the new filter's.
+		placeholderData: (previous, previousQuery) =>
+			hashKey(previousQuery?.queryKey.slice(0, -1) ?? []) === hashKey(scope) ? previous : undefined,
 	});
+};
 
 export const rulesQuery = queryOptions({
 	queryKey: keys.rules,
@@ -251,8 +257,14 @@ function wait(ms: number): Promise<void> {
 	});
 }
 
-/** Repeats a connection's sync until nothing is left to fetch, adding up what changed. */
-async function finishSync(first: SyncResult, onProgress: (added: number) => void) {
+/**
+ * Repeats a connection's sync until nothing is left to fetch, adding up what changed. An error ends
+ * up in the result, next to what arrived before it.
+ */
+async function finishSync(
+	first: SyncResult,
+	onProgress: (added: number) => void,
+): Promise<SyncResult> {
 	let total = first;
 	let latest = first;
 	for (let round = 1; round < MAX_SYNC_ROUNDS && latest.status === "partial"; round++) {
@@ -260,7 +272,12 @@ async function finishSync(first: SyncResult, onProgress: (added: number) => void
 		if (latest.added + latest.modified + latest.removed === 0) {
 			await wait(SYNC_WAIT_MS);
 		}
-		const next = await syncOne(first.connectionId);
+		let next;
+		try {
+			next = await syncOne(first.connectionId);
+		} catch (error) {
+			return { ...total, status: "error", error: errorMessage(error) };
+		}
 		if (!next) {
 			break;
 		}
@@ -295,17 +312,35 @@ async function syncToCompletion({ connectionId, onProgress }: SyncInput) {
 }
 
 export function useSync() {
-	// A sync can change anything, including lastSyncedAt.
-	return useWrite(syncToCompletion, (client) => void client.invalidateQueries());
+	const client = useQueryClient();
+	return useWrite(
+		async (input: SyncInput) => {
+			try {
+				return await syncToCompletion(input);
+			} finally {
+				// A sync can change anything, and one that failed may have saved part of it.
+				void client.invalidateQueries();
+			}
+		},
+		() => {},
+	);
 }
 
 export function useDisconnect() {
 	return useWrite(
-		({ id, force }: { id: string; force: boolean }) =>
-			requestEmpty(`/connections/${encodeURIComponent(id)}`, {
-				method: "DELETE",
-				query: { force: force ? "true" : undefined },
-			}),
+		async ({ id, force }: { id: string; force: boolean }) => {
+			try {
+				await requestEmpty(`/connections/${encodeURIComponent(id)}`, {
+					method: "DELETE",
+					query: { force: force ? "true" : undefined },
+				});
+			} catch (error) {
+				// Already gone, for example from another tab, so there's nothing left to do.
+				if (!(error instanceof ApiError) || error.code !== "not_found") {
+					throw error;
+				}
+			}
+		},
 		(client) => void client.invalidateQueries(),
 	);
 }
@@ -322,6 +357,12 @@ export function useExchange() {
 	return useWrite(
 		(input: ExchangeInput) =>
 			request(connectionDto, "/connections/exchange", { method: "POST", body: input }),
-		(client) => void client.invalidateQueries(),
+		(client, created) => {
+			client.setQueryData(
+				connectionsQuery.queryKey,
+				(all) => all && [...all.filter((connection) => connection.id !== created.id), created],
+			);
+			void client.invalidateQueries();
+		},
 	);
 }

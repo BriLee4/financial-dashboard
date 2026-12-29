@@ -20,7 +20,7 @@ import { useMeta } from "./meta.tsx";
 import { Amount } from "./money.tsx";
 import { useToast } from "./toast.tsx";
 import { TransactionSheet } from "./transaction-sheet.tsx";
-import { Badge, Button, QueryView, SkeletonRows } from "./ui.tsx";
+import { Badge, Button, EmptyState, QueryView, SkeletonRows } from "./ui.tsx";
 
 /** Consecutive transactions with the same date; the API returns newest first. */
 function groupByDay(items: Array<TransactionDto>) {
@@ -55,30 +55,29 @@ export function TransactionRow({
 	const { merchant, categoryId } = transaction;
 	const uncounted = transaction.excluded || kindOf(categoryId) === "transfer";
 
-	const showError = (error: Error) => toast({ message: errorMessage(error) });
-	const createRule = (newCategoryId: string) =>
-		rule.mutate(
-			{ matchType: "exact", pattern: merchant, categoryId: newCategoryId },
-			{
-				onSuccess: () => toast({ message: `${merchant} will always be ${nameOf(newCategoryId)}.` }),
-				onError: showError,
-			},
-		);
-	const changeCategory = (newCategoryId: string) =>
-		patch.mutate(
-			{ id: transaction.id, patch: { categoryId: newCategoryId } },
-			{
-				onSuccess: () =>
-					toast({
-						message: `Moved to ${nameOf(newCategoryId)}.`,
-						action: {
-							label: `Always do this for ${merchant}`,
-							run: () => createRule(newCategoryId),
-						},
-					}),
-				onError: showError,
-			},
-		);
+	// Awaited, because mutate's own callbacks are dropped if the change moves this row out of the list.
+	const createRule = async (newCategoryId: string) => {
+		try {
+			await rule.mutateAsync({ matchType: "exact", pattern: merchant, categoryId: newCategoryId });
+			toast({ message: `${merchant} will always be ${nameOf(newCategoryId)}.` });
+		} catch (error) {
+			toast({ message: errorMessage(error) });
+		}
+	};
+	const changeCategory = async (newCategoryId: string) => {
+		try {
+			await patch.mutateAsync({ id: transaction.id, patch: { categoryId: newCategoryId } });
+			toast({
+				message: `Moved to ${nameOf(newCategoryId)}.`,
+				action: {
+					label: `Always do this for ${merchant}`,
+					run: () => void createRule(newCategoryId),
+				},
+			});
+		} catch (error) {
+			toast({ message: errorMessage(error) });
+		}
+	};
 
 	return (
 		<li className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-hover @xl:grid-cols-[minmax(0,1fr)_10.5rem_7rem]">
@@ -119,7 +118,7 @@ export function TransactionRow({
 					className="w-full"
 					value={(patch.isPending && patch.variables.patch.categoryId) || categoryId}
 					disabled={patch.isPending}
-					onChange={changeCategory}
+					onChange={(newCategoryId) => void changeCategory(newCategoryId)}
 				/>
 			</div>
 			<Amount
@@ -146,7 +145,7 @@ export function TransactionRows({
 	const [open, setOpen] = useState<TransactionDto | null>(null);
 	const accountOf = (transaction: TransactionDto) =>
 		accounts?.find((account) => account.id === transaction.accountId);
-	// An edit can move the open transaction out of the filtered list; keep showing it.
+	// An edit can move the open transaction out of the filtered list; keep showing it, as edited.
 	const current = open && (items.find((item) => item.id === open.id) ?? open);
 
 	return (
@@ -168,6 +167,7 @@ export function TransactionRows({
 					key={current.id}
 					transaction={current}
 					account={accountOf(current)}
+					onUpdated={(updated) => setOpen((shown) => (shown?.id === updated.id ? updated : shown))}
 					onClose={() => setOpen(null)}
 				/>
 			)}
@@ -191,21 +191,32 @@ export function TransactionList({
 	return (
 		<QueryView
 			query={query}
+			previous="dimmed"
 			skeleton={<SkeletonRows rows={12} className="px-4" />}
-			empty={(data) => flatten(data).length === 0 && empty}
 		>
 			{(data) => (
 				<>
+					{query.isPlaceholderData && (
+						<p role="status" className="absolute top-1 right-4 text-xs font-medium">
+							{"Searching\u2026"}
+						</p>
+					)}
 					<TransactionRows items={flatten(data)}>
 						{(renderRow) =>
-							groupByDay(flatten(data)).map((day) => (
-								<section key={day.date}>
-									<h3 className="border-y border-line bg-page px-4 py-1 text-xs font-medium text-ink-2">
-										{formatDayHeading(day.date, today)}
-									</h3>
-									<ul className="divide-y divide-line">{day.items.map(renderRow)}</ul>
-								</section>
-							))
+							// Not QueryView's empty state, because this has to stay mounted: moving a list's only
+							// transaction to another category empties it while the sheet is still open.
+							flatten(data).length === 0 ? (
+								<EmptyState>{empty}</EmptyState>
+							) : (
+								groupByDay(flatten(data)).map((day) => (
+									<section key={day.date}>
+										<h3 className="border-y border-line bg-page px-4 py-1 text-xs font-medium text-ink-2">
+											{formatDayHeading(day.date, today)}
+										</h3>
+										<ul className="divide-y divide-line">{day.items.map(renderRow)}</ul>
+									</section>
+								))
+							)
 						}
 					</TransactionRows>
 					{query.isFetchNextPageError && (

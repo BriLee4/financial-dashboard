@@ -42,6 +42,8 @@ export const accountDto = z.object({
 	/** Signed: credit and loan balances are negative. */
 	balanceCents: cents,
 	availableCents: cents.nullable(),
+	/** The first day with a recorded balance. Net worth doesn't include the account before it. */
+	trackedSince: isoDate.nullable(),
 });
 export type AccountDto = z.infer<typeof accountDto>;
 
@@ -113,8 +115,9 @@ export const recurringDto = z.array(
 		categoryId: z.string(),
 		cadence: z.enum(["weekly", "biweekly", "monthly", "quarterly", "yearly"]),
 		/** Signed, so recurring income is positive. */
-		averageCents: cents,
 		lastCents: cents,
+		/** The median of the few payments before the last, which `status` compares the last with. */
+		usualCents: cents,
 		lastDate: isoDate,
 		nextDate: isoDate,
 		occurrences: z.number().int(),
@@ -167,7 +170,10 @@ export const transactionPatch = z
 	.partial();
 export type TransactionPatch = z.infer<typeof transactionPatch>;
 
-/** GET /api/rules, POST /api/rules (body: ruleInput), DELETE /api/rules/:id (204) */
+/**
+ * GET /api/rules, POST /api/rules (body: ruleInput), DELETE /api/rules/:id (204). A new rule replaces
+ * any with the same match type and pattern, ignoring case.
+ */
 export const ruleInput = z.object({
 	matchType: z.enum(["exact", "contains"]),
 	pattern: z.string().trim().min(2).max(100),

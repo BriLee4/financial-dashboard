@@ -103,6 +103,8 @@ function detectSeries(
 	}
 
 	const nextDate = cadence.next(last.date);
+	const isOverdue = daysBetween(nextDate, today) > cadence.jitter;
+	const recent = compareWithRecent(last.amountCents, amounts.slice(-6, -1));
 	if (daysBetween(cadence.next(nextDate), today) > cadence.jitter) {
 		return null; // Two payments missed: it has ended.
 	}
@@ -112,30 +114,24 @@ function detectSeries(
 		merchant: last.merchant,
 		categoryId: last.categoryId,
 		cadence: cadence.name,
-		averageCents: Math.round(mean(amounts)),
 		lastCents: last.amountCents,
+		usualCents: Math.round(recent.usual),
 		lastDate: last.date,
 		nextDate,
 		occurrences: group.length,
-		status: getStatus(last.amountCents, amounts, daysBetween(nextDate, today) > cadence.jitter),
+		status: isOverdue ? "missed" : recent.changed ? "changed" : "active",
 	};
 }
 
-function getStatus(
-	lastAmount: number,
-	amounts: Array<number>,
-	isOverdue: boolean,
-): RecurringItem["status"] {
-	if (isOverdue) {
-		return "missed";
-	}
-	// Judged against recent payments, so a new price stops being news after a few cycles, and
-	// against their usual spread, so a utility bill isn't flagged every month.
-	const recent = amounts.slice(-6, -1);
+/**
+ * Judged against recent payments, so a new price stops being news after a few cycles, and against
+ * their usual spread, so a utility bill isn't flagged every month.
+ */
+function compareWithRecent(lastAmount: number, recent: Array<number>) {
 	const usual = median(recent);
 	const spread = median(recent.map((amount) => Math.abs(amount - usual)));
 	const threshold = Math.max(Math.abs(usual) * 0.05, spread * 3);
-	return Math.abs(lastAmount - usual) > threshold ? "changed" : "active";
+	return { usual, changed: Math.abs(lastAmount - usual) > threshold };
 }
 
 function mostly(values: Array<number>, test: (value: number) => boolean): boolean {

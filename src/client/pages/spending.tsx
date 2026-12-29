@@ -87,7 +87,7 @@ function TotalPanel({ month, onSelect }: { month: string; onSelect: (month: stri
 
 	return (
 		<Panel title={inProgress ? "Total so far" : "Total"}>
-			<QueryView query={summary} skeleton={<Skeleton className="h-14 w-48" />}>
+			<QueryView query={summary} skeleton={<Skeleton className="h-[3.375rem] w-48" />}>
 				{({ current, previous }) => (
 					<div className="flex flex-col">
 						<Figure cents={current.spendingCents} className="text-3xl leading-tight" />
@@ -147,7 +147,7 @@ function CategoryPanel({
 							`No spending in ${formatDate(month, "monthLong")}.`
 						}
 					>
-						{({ categories, totalCents }) => {
+						{({ categories }) => {
 							const { budgeted, rest } = splitByBudget(categories, amounts);
 							return (
 								<>
@@ -166,9 +166,12 @@ function CategoryPanel({
 										</h3>
 									)}
 									<CategoryBars
-										detailed
 										rows={rest}
-										totalCents={totalCents}
+										// Not the month's total, which refunds can make smaller than one category.
+										totalCents={categories.reduce(
+											(sum, row) => sum + Math.max(0, row.amountCents),
+											0,
+										)}
 										selectedId={selectedId}
 										linkTo={linkTo}
 									/>

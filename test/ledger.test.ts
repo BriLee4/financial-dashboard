@@ -20,6 +20,7 @@ import {
 	resetLedger,
 	seedAccount,
 	seedConnection,
+	seedSnapshots,
 	seedTransactions,
 	write,
 } from "./helpers/ledger-fixtures.ts";
@@ -63,8 +64,10 @@ describe("no data yet", () => {
 });
 
 describe("GET /api/accounts and /api/categories", () => {
-	it("includes the institution", async () => {
+	it("includes the institution and when tracking began", async () => {
 		await seedAccount("card", { type: "credit", mask: "1234", balanceCents: -500 });
+		await seedAccount("untracked");
+		await seedSnapshots("card", { "2026-03-02": -300, "2026-02-27": 0, "2026-03-09": -500 });
 		expect(await get("/api/accounts", z.array(accountDto))).toEqual([
 			{
 				id: "card",
@@ -77,7 +80,9 @@ describe("GET /api/accounts and /api/categories", () => {
 				currency: "USD",
 				balanceCents: -500,
 				availableCents: null,
+				trackedSince: "2026-02-27",
 			},
+			expect.objectContaining({ id: "untracked", trackedSince: null }),
 		]);
 	});
 
@@ -237,6 +242,22 @@ describe("rules", () => {
 		const listed = await get("/api/rules", z.array(ruleDto));
 		expect(listed).toHaveLength(3);
 		expect(listed[0]).toEqual(newest);
+	});
+
+	it("replaces a rule for the same text, ignoring case", async () => {
+		await createRule({ matchType: "contains", pattern: "uber", categoryId: "travel" });
+		await createRule({ matchType: "exact", pattern: "Uber", categoryId: "transport" });
+		const latest = await createRule({ matchType: "exact", pattern: "UBER", categoryId: "dining" });
+
+		const listed = await get("/api/rules", z.array(ruleDto));
+		expect(listed.map((rule) => [rule.matchType, rule.pattern])).toEqual([
+			["exact", "UBER"],
+			["contains", "uber"],
+		]);
+		expect(await ruleCategories()).toEqual({ eats: "travel", ride: "dining", other: null });
+		// With the older rule gone, deleting this one doesn't bring its category back.
+		await write("DELETE", `/api/rules/${latest.id}`);
+		expect(await ruleCategories()).toEqual({ eats: "travel", ride: "travel", other: null });
 	});
 
 	it("falls back when a rule is deleted", async () => {

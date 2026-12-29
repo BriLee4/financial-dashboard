@@ -36,7 +36,12 @@ export default function CashFlowChart({
 					minTickGap={6}
 					height={24}
 				/>
-				<YAxis {...axisProps} width={44} tickCount={5} tickFormatter={formatMoneyAxis} />
+				<YAxis
+					{...axisProps}
+					width={44}
+					tickCount={5}
+					tickFormatter={(value: number) => formatMoneyAxis(value)}
+				/>
 				<ReferenceLine y={0} stroke="var(--line-strong)" />
 				<Tooltip
 					isAnimationActive={false}
