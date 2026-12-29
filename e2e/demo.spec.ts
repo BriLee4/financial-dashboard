@@ -101,3 +101,36 @@ test("a chosen theme is remembered", async ({ page, isMobile }) => {
 	await page.reload();
 	expect(await background()).toBe(dark);
 });
+
+test("the slash key starts a search, but still types a slash in a field", async ({ page }) => {
+	await page.goto("/transactions");
+	const search = page.getByRole("searchbox");
+	await expect(search).toBeVisible();
+	await page.keyboard.press("/");
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue("");
+	await page.keyboard.press("/");
+	await expect(search).toHaveValue("/");
+});
+
+test("day headings stay in view while scrolling", async ({ page }) => {
+	await page.goto("/transactions");
+	const heading = page.getByRole("heading", { level: 3 }).nth(3);
+	await heading.evaluate((element) => {
+		const section = element.parentElement;
+		window.scrollTo(0, window.scrollY + (section?.getBoundingClientRect().top ?? 0) + 20);
+	});
+	await expect(heading).toBeInViewport({ ratio: 1 });
+});
+
+test("an earlier month offers a way back to this one", async ({ page, isMobile }) => {
+	test.skip(isMobile, "A phone goes back with the bars instead.");
+	await page.goto("/spending");
+	const back = page.getByRole("button", { name: "This month" });
+	await expect(page.getByRole("button", { name: "Previous month" })).toBeVisible();
+	await expect(back).toHaveCount(0);
+	await page.getByRole("button", { name: "Previous month" }).click();
+	await expect(page).toHaveURL(/month=/);
+	await back.click();
+	await expect(page).not.toHaveURL(/month=/);
+});

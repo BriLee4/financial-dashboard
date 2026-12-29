@@ -39,7 +39,7 @@ export function CategoryLink({
 			preventScrollReset={selected !== undefined && isDesktop}
 			aria-current={selected || undefined}
 			className={cx(
-				"block px-4 hover:bg-hover",
+				"block px-4 transition-colors hover:bg-hover",
 				className,
 				selected && "bg-accent-wash hover:bg-accent-wash",
 			)}
@@ -95,7 +95,7 @@ export function CategoryBars({
 						<span aria-hidden className="mt-1.5 block h-1.5">
 							{row.amountCents > 0 && (
 								<span
-									className="block h-full min-w-0.5 rounded-r bg-accent"
+									className="block h-full min-w-0.5 origin-left animate-grow rounded-r bg-accent transition-[width] duration-300"
 									style={{ width: `${(row.amountCents / largest) * 100}%` }}
 								/>
 							)}

@@ -126,7 +126,7 @@ function SessionBanner() {
 
 const sideLinkClass = ({ isActive }: { isActive: boolean }) =>
 	cx(
-		"flex h-9 items-center gap-2.5 rounded-md px-2.5 font-medium",
+		"flex h-9 items-center gap-2.5 rounded-md px-2.5 font-medium transition-colors",
 		isActive ? "bg-track text-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
 	);
 
@@ -247,7 +247,7 @@ export function Shell() {
 						end={to === "/"}
 						className={({ isActive }) =>
 							cx(
-								"flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] leading-none font-medium",
+								"flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] leading-none font-medium transition-colors",
 								isActive ? "text-accent-ink" : "text-ink-2",
 							)
 						}

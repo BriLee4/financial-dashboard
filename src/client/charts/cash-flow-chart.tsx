@@ -79,14 +79,14 @@ export default function CashFlowChart({
 					fill="var(--series-income)"
 					radius={[4, 4, 0, 0]}
 					maxBarSize={20}
-					isAnimationActive={false}
+					animationDuration={450}
 				/>
 				<Bar
 					dataKey="spendingCents"
 					fill="var(--series-spending)"
 					radius={[4, 4, 0, 0]}
 					maxBarSize={20}
-					isAnimationActive={false}
+					animationDuration={450}
 				/>
 			</BarChart>
 		</ResponsiveContainer>

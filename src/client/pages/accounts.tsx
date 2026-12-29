@@ -233,7 +233,7 @@ export function Component() {
 										{note}
 									</p>
 								</header>
-								<ul className="divide-y divide-line border-y border-line">
+								<ul className="divide-y divide-line border-t border-line">
 									{own.map((account) => (
 										<AccountRow key={account.id} account={account} />
 									))}
@@ -241,36 +241,36 @@ export function Component() {
 										<li className="px-4 py-3 text-ink-2">Accounts appear after the first sync.</li>
 									)}
 								</ul>
-								<div className="flex flex-wrap gap-1 p-2">
-									<Button
-										variant="ghost"
-										aria-label={`Sync now: ${connection.institutionName}`}
-										aria-describedby={describedBy}
-										disabled={readOnly || busy}
-										onClick={() => void actions.sync(connection.id)}
-									>
-										{busy ? "Syncing\u2026" : "Sync now"}
-									</Button>
-									<Button
-										variant={connection.status === "needs_reauth" ? "secondary" : "ghost"}
-										aria-label={`Reconnect ${connection.institutionName}`}
-										aria-describedby={describedBy}
-										disabled={readOnly || busy || actions.linking}
-										onClick={() => void actions.connect({ connectionId: connection.id })}
-									>
-										Reconnect
-									</Button>
-									<Button
-										variant="ghost"
-										className="ml-auto"
-										aria-label={`Disconnect ${connection.institutionName}`}
-										aria-describedby={describedBy}
-										disabled={readOnly || busy}
-										onClick={() => setDisconnecting(connection)}
-									>
-										Disconnect
-									</Button>
-								</div>
+								{/* In the demo, the disabled buttons at the top already make the point. */}
+								{!readOnly && (
+									<div className="flex flex-wrap gap-1 border-t border-line p-2">
+										<Button
+											variant="ghost"
+											aria-label={`Sync now: ${connection.institutionName}`}
+											disabled={busy}
+											onClick={() => void actions.sync(connection.id)}
+										>
+											{busy ? "Syncing\u2026" : "Sync now"}
+										</Button>
+										<Button
+											variant={connection.status === "needs_reauth" ? "secondary" : "ghost"}
+											aria-label={`Reconnect ${connection.institutionName}`}
+											disabled={busy || actions.linking}
+											onClick={() => void actions.connect({ connectionId: connection.id })}
+										>
+											Reconnect
+										</Button>
+										<Button
+											variant="ghost"
+											className="ml-auto"
+											aria-label={`Disconnect ${connection.institutionName}`}
+											disabled={busy}
+											onClick={() => setDisconnecting(connection)}
+										>
+											Disconnect
+										</Button>
+									</div>
+								)}
 							</section>
 						);
 					})}

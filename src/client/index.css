@@ -119,10 +119,61 @@ dialog::backdrop {
 	background: rgb(0 0 0 / 0.45);
 }
 
+/*
+ * Motion only softens things appearing: it never delays a click, and nothing animates on the way out.
+ * The reduced-motion rule below turns all of it off.
+ */
+@theme {
+	--animate-appear: appear 0.2s ease-out;
+	--animate-rise: rise 0.2s ease-out;
+	--animate-grow: grow 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+
+	@keyframes appear {
+		from {
+			opacity: 0;
+		}
+	}
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(0.5rem);
+		}
+	}
+	@keyframes grow {
+		from {
+			transform: scaleX(0);
+		}
+	}
+}
+dialog.sheet {
+	animation: sheet-up 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+dialog.sheet::backdrop {
+	animation: var(--animate-appear);
+}
+@keyframes sheet-up {
+	from {
+		opacity: 0;
+		transform: translateY(1.5rem);
+	}
+}
+@keyframes sheet-in {
+	from {
+		opacity: 0;
+		transform: translateX(1.5rem);
+	}
+}
+@media (width >= 40rem) {
+	dialog.sheet {
+		animation-name: sheet-in;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
-	*::after {
+	*::after,
+	*::backdrop {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;

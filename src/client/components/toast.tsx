@@ -50,7 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 						onPointerLeave={release}
 						onFocus={hold}
 						onBlur={release}
-						className="pointer-events-auto flex max-w-md items-center gap-2 rounded-lg border border-line-strong bg-surface py-1 pr-1 pl-4 shadow-lg"
+						className="pointer-events-auto flex animate-rise max-w-md items-center gap-2 rounded-lg border border-line-strong bg-surface py-1 pr-1 pl-4 shadow-lg"
 					>
 						<span className="py-1.5">{toast.message}</span>
 						{toast.action && (

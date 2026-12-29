@@ -89,7 +89,7 @@ export default function NetWorthChart({ data }: { data: NetWorthDto }) {
 					strokeLinejoin="round"
 					dot={false}
 					activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }}
-					isAnimationActive={false}
+					animationDuration={450}
 				/>
 				<ReferenceDot
 					x={daysBetween(first.date, last.date)}
