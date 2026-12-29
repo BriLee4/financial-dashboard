@@ -46,6 +46,12 @@ flowchart LR
 
 **The free plan shapes the code.** Workers Free allows 10 ms of CPU per request, so totals are computed in SQL, rows are written as one JSON parameter per statement, and long imports are split across requests.
 
+## Continuous integration
+
+Every pull request runs formatting, lint, type and server checks, confirms that schema changes come with a migration, and tests the production build in a browser on desktop and phone layouts. On `main`, the build that passed can deploy to the demo, followed by a check of the live site.
+
+The private app is never deployed from GitHub, because the token for it would be a way to the bank data.
+
 ## Trade-offs
 
 - **D1 instead of Postgres:** one provider and no connection management, in exchange for SQLite's simpler types.

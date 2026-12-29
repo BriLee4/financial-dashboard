@@ -32,16 +32,25 @@ There are two independent Workers built from the same code. Set up the demo firs
 
 ### Automatic demo deploys
 
-Off by default. **Turn this on only if the demo lives in a different Cloudflare account from the private app.** A token that can deploy the demo can bind any D1 database in its account to it, so in a shared account a leaked GitHub token could read your bank data.
+Off by default. **Turn this on only if the demo lives in a different Cloudflare account from the private app.** A token that can deploy the demo can bind any D1 database in its account to it, even when the token is limited to that one Worker, so in a shared account a leaked GitHub token could read your bank data.
 
-With a separate account for the demo, pushes to `main` deploy it once these are set in the GitHub repository settings:
+Deploy the demo by hand once, as above, and commit its database ID. Then, in the GitHub repository settings:
 
-| Kind     | Name                    | Value                                                                   |
-| -------- | ----------------------- | ----------------------------------------------------------------------- |
-| Secret   | `CLOUDFLARE_API_TOKEN`  | Token for the demo's account, limited to editing Workers scripts and D1 |
-| Secret   | `CLOUDFLARE_ACCOUNT_ID` | The demo's account ID                                                   |
-| Variable | `DEMO_D1_DATABASE_ID`   | The demo database ID                                                    |
-| Variable | `DEPLOY_DEMO`           | `true`                                                                  |
+1. Under **Environments**, create `demo` and limit its deployment branches to `main`.
+2. Add these to that environment:
+
+   | Kind     | Name                    | Value                                                                   |
+   | -------- | ----------------------- | ----------------------------------------------------------------------- |
+   | Secret   | `CLOUDFLARE_API_TOKEN`  | Token for the demo's account, limited to editing Workers scripts and D1 |
+   | Secret   | `CLOUDFLARE_ACCOUNT_ID` | The demo's account ID                                                   |
+   | Variable | `DEMO_D1_DATABASE_ID`   | The demo database ID                                                    |
+   | Variable | `DEMO_URL`              | The demo's address, starting with `https://`                            |
+
+3. Under **Secrets and variables** > **Actions** > **Variables**, add the repository variable `DEPLOY_DEMO` with the value `true`. It has to be a repository variable, because it decides whether the job starts at all.
+
+Every push to `main` that passes all checks then applies new migrations, deploys the build the browser tests ran against, and checks the live address. Migrations run first, so each one must also work with the version still running: add a column in one release and remove the old one in a later release.
+
+If the live check fails, the new version stays up. Roll back from the Worker's **Deployments** page in the Cloudflare dashboard, or revert the commit. Neither undoes a migration.
 
 ## Private app
 
