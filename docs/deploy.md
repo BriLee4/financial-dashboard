@@ -2,6 +2,8 @@
 
 There are two independent Workers built from the same code. Set up the demo first; it needs no secrets.
 
+**Use a separate, free Cloudflare account for each if you can.** Workers Free limits are per account: 100,000 requests and 5 million database rows read a day. Anyone can use those up on a public demo with a simple script, and in a shared account that would also stop the private app until midnight UTC, including its daily sync. A balance missed that day can't be recovered later. Sharing an account doesn't expose any bank data by itself.
+
 ## Demo
 
 1. Sign in:
@@ -56,7 +58,9 @@ If the live check fails, the new version stays up. Roll back from the Worker's *
 
 The private app is only ever deployed by hand. Until Access is configured it rejects every request, so the order below never exposes anything.
 
-1. Create a second database and put its ID in `DATABASE_IDS.private`:
+If it has its own Cloudflare account, sign in to that one first with `npx cf auth login`. On the computer you deploy from, install packages with `npm ci --ignore-scripts`: a hijacked package's install script could otherwise read your keys.
+
+1. Create a second database and put its ID in `DATABASE_IDS.private`. Never use the demo's:
 
    ```bash
    npx cf d1 create --name financial-dashboard-private
@@ -84,7 +88,9 @@ The private app is only ever deployed by hand. Until Access is configured it rej
 
 6. Copy the application's audience tag (AUD) into `ACCESS_AUD` in `.dev.vars.private` and deploy again with the same command.
 
-7. Check it: a private browser window should show the Access sign-in page, and signing in should open the app.
+7. In Zero Trust, open the application's cookie settings. Turn on **HttpOnly**, so scripts can't read the sign-in cookie, and set **SameSite** to **Lax**, so other sites can't use it in the background. Both are off by default.
+
+8. Check it: a private browser window should show the Access sign-in page, and signing in should open the app.
 
 ## Plaid
 
