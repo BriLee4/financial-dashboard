@@ -161,3 +161,16 @@ test("a note that couldn't be saved isn't lost", async ({ page }) => {
 	await expect(page.getByText("Note saved.")).toBeVisible();
 	expect(writes).toEqual([PATCH_NOTE, PATCH_NOTE, PATCH_NOTE]);
 });
+
+test("a merchant longer than a search allows can still be looked up", async ({ page }) => {
+	const long = shop(`${"x".repeat(99)}\u{1F355} and more`);
+	// The search itself goes to the real API, which refuses one that is too long.
+	await openPrivate(page, "/transactions", ({ path, query }) =>
+		path === "/transactions" && !query.has("search")
+			? { json: { items: [long], nextCursor: null } satisfies TransactionsPageDto }
+			: undefined,
+	);
+	await row(page, "xxx").click();
+	await page.getByRole("link", { name: "All from this merchant" }).click();
+	await expect(page.getByText("No transactions match these filters.")).toBeVisible();
+});

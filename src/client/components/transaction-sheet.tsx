@@ -7,6 +7,7 @@ import { errorMessage } from "../api/client.ts";
 import { useCreateRule, usePatchTransaction } from "../api/queries.ts";
 import { accountLabel } from "../lib/accounts.ts";
 import { formatDate } from "../lib/format.ts";
+import { merchantPath } from "../lib/links.ts";
 import { CategorySelect, useCategories } from "./category-select.tsx";
 import { useMeta } from "./meta.tsx";
 import { Amount } from "./money.tsx";
@@ -153,7 +154,7 @@ export function TransactionSheet({
 				/>
 				<p className="mt-1">
 					<Link
-						to={`/transactions?search=${encodeURIComponent(merchant)}`}
+						to={merchantPath(merchant)}
 						onClick={close}
 						className="text-xs font-medium text-accent-ink hover:underline"
 					>

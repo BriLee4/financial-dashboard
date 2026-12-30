@@ -15,6 +15,7 @@ import {
 import { formatDate, formatDaysAway, formatMoney } from "../lib/format.ts";
 import { CADENCE_LABELS, monthlyEstimate } from "../lib/recurring.ts";
 import type { RecurringItem } from "../lib/recurring.ts";
+import { merchantPath } from "../lib/links.ts";
 
 function RecurringRow({ item }: { item: RecurringItem }) {
 	const { today } = useMeta();
@@ -23,10 +24,7 @@ function RecurringRow({ item }: { item: RecurringItem }) {
 		<li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 md:grid-cols-[minmax(0,1fr)_15rem_8rem]">
 			<div className="min-w-0">
 				<p className="flex min-w-0 items-center gap-2">
-					<Link
-						to={`/transactions?search=${encodeURIComponent(item.merchant)}`}
-						className="truncate font-medium hover:underline"
-					>
+					<Link to={merchantPath(item.merchant)} className="truncate font-medium hover:underline">
 						{item.merchant}
 					</Link>
 					{item.status === "changed" && <Badge tone="warn">Amount changed</Badge>}

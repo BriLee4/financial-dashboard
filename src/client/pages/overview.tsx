@@ -41,6 +41,7 @@ import {
 	previousPeriodLabel,
 } from "../lib/format.ts";
 import { comparisonStart } from "../lib/net-worth.ts";
+import { merchantPath } from "../lib/links.ts";
 
 const NetWorthChart = lazy(() => import("../charts/net-worth-chart.tsx"));
 const CashFlowChart = lazy(() => import("../charts/cash-flow-chart.tsx"));
@@ -425,10 +426,7 @@ function UpcomingPanel() {
 								<li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2">
 									<div className="min-w-0">
 										<p className="flex items-center gap-2 font-medium">
-											<Link
-												to={`/transactions?search=${encodeURIComponent(item.merchant)}`}
-												className="truncate hover:underline"
-											>
+											<Link to={merchantPath(item.merchant)} className="truncate hover:underline">
 												{item.merchant}
 											</Link>
 											{item.status === "missed" && <Badge tone="bad">Overdue</Badge>}
