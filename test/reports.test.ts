@@ -254,7 +254,8 @@ describe("GET /api/net-worth", () => {
 		const series = await get("/api/net-worth?range=30d", netWorthDto);
 		const results = await batch.mock.results[0]?.value;
 		batch.mockRestore();
-		expect(results?.[0]?.meta.rows_read).toBeLessThan(history.length);
+		// One read per balance shown, and a few to find where each account's start.
+		expect(results?.[0]?.meta.rows_read).toBeLessThan(40);
 		// 29 days before the newest snapshot, whose balance is 0.
 		expect(series[0]).toMatchObject({ date: "2026-02-08", assetsCents: 29 });
 		expect(series.at(-2)).toMatchObject({ date: "2026-03-09", assetsCents: 50 });

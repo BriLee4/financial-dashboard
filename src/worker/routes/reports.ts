@@ -23,7 +23,7 @@ import {
 	transactions,
 } from "../db/schema.ts";
 import { effectiveCategoryId, isCountable } from "../domain/effective.ts";
-import { netWorthSeries } from "../domain/net-worth.ts";
+import { balanceChanges, netWorthSeries } from "../domain/net-worth.ts";
 import { comparisonWindows, monthRange } from "../domain/periods.ts";
 import type { DateRange } from "../domain/periods.ts";
 import { detectRecurring } from "../domain/recurring.ts";
@@ -122,7 +122,9 @@ reportRoutes.get("/net-worth", validate("query", netWorthQuery), async (c) => {
 	const today = todayIn(c.env.APP_TIMEZONE);
 	const start = range === "all" ? "" : addDays(today, -RANGE_DAYS[range]);
 
-	const [changes, [live]] = await db.batch([balanceChanges(db, start, today), balanceTotals(db)]);
+	const [rows, [live]] = await db.batch([balanceHistories(db, start, today), balanceTotals(db)]);
+	const histories = rows.map((row) => row.history.split(",").map(Number));
+	const changes = balanceChanges(histories, start);
 	return c.json<NetWorthDto>(live?.accountCount ? netWorthSeries(changes, live, today) : []);
 });
 
@@ -189,26 +191,22 @@ function balanceTotals(db: Db) {
 }
 
 /**
- * Daily movement of the totals before `today`. Snapshots older than `start` collapse into it as
- * opening balances. Working with each account's change since its own last snapshot carries balances
- * across gaps without loading a row per account per day. Reading starts at each account's last
- * snapshot up to `start`, because D1 bills by rows read and years of snapshots add up.
+ * Each USD account's balances before `today`, starting with the last one up to `start`. Packed into
+ * one row per account and totalled in balanceChanges, because D1 bills by rows read and the window
+ * function that totals them in SQL reads each snapshot seven times.
  */
-function balanceChanges(db: Db, start: string, today: string) {
-	const balance = snapshots.balanceCents;
-	const last = sql`lag(${balance}) OVER (PARTITION BY ${snapshots.accountId} ORDER BY ${snapshots.date})`;
+function balanceHistories(db: Db, start: string, today: string) {
 	const opening = db
 		.select({ date: max(snapshots.date) })
 		.from(snapshots)
 		.where(and(eq(snapshots.accountId, accounts.id), lte(snapshots.date, start)));
-	const moves = db
+	const day = sql`(unixepoch(${snapshots.date}) / 86400)`;
+	return db
 		.select({
-			date: sql<string>`max(${snapshots.date}, ${start})`.as("move_date"),
-			assets: sql<number>`max(${balance}, 0) - coalesce(max(${last}, 0), 0)`.as("assets"),
-			liabilities: sql<number>`min(${balance}, 0) - coalesce(min(${last}, 0), 0)`.as("liabilities"),
+			history: sql<string>`group_concat(${day} || ',' || ${snapshots.balanceCents})`,
 		})
-		.from(snapshots)
-		.innerJoin(accounts, eq(accounts.id, snapshots.accountId))
+		.from(accounts)
+		.innerJoin(snapshots, eq(snapshots.accountId, accounts.id))
 		.where(
 			and(
 				eq(accounts.currency, "USD"),
@@ -216,14 +214,5 @@ function balanceChanges(db: Db, start: string, today: string) {
 				lt(snapshots.date, today),
 			),
 		)
-		.as("moves");
-	return db
-		.select({
-			date: moves.date,
-			assetsCents: sql<number>`sum(${moves.assets})`.as("assets_cents"),
-			liabilitiesCents: sql<number>`sum(${moves.liabilities})`.as("liabilities_cents"),
-		})
-		.from(moves)
-		.groupBy(sql`${moves.date}`)
-		.orderBy(sql`${moves.date}`);
+		.groupBy(accounts.id);
 }

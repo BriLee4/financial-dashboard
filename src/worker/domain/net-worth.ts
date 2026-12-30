@@ -1,5 +1,7 @@
 import type { NetWorthDto } from "../../shared/contract.ts";
-import { addDays } from "../dates.ts";
+import { addDays, daysBetween } from "../dates.ts";
+
+const EPOCH = "1970-01-01";
 
 export interface BalanceTotals {
 	assetsCents: number;
@@ -10,6 +12,50 @@ export interface BalanceTotals {
 /** How far the totals moved on a date. The first change carries the opening balances. */
 export interface BalanceChange extends BalanceTotals {
 	date: string;
+}
+
+/**
+ * One account's recorded balances, as [day, cents, day, cents...] in any order. Days count from
+ * 1970-01-01. Flat, because years of balances have to be read within a few milliseconds.
+ */
+export type BalanceHistory = Array<number>;
+
+/**
+ * How the totals of all accounts moved, by day. An account keeps its last balance until its next
+ * one. A balance from before `start` counts as the opening balance there; pass at most one each.
+ */
+export function balanceChanges(
+	histories: Array<BalanceHistory>,
+	start: string,
+): Array<BalanceChange> {
+	let firstDay = start ? daysBetween(EPOCH, start) : Infinity;
+	for (const history of start ? [] : histories) {
+		for (let i = 0; i < history.length; i += 2) {
+			firstDay = Math.min(firstDay, history[i] ?? firstDay);
+		}
+	}
+
+	const changes: Array<BalanceChange> = [];
+	for (const history of histories) {
+		const balances: Array<number> = [];
+		for (let i = 0; i < history.length; i += 2) {
+			balances[Math.max((history[i] ?? 0) - firstDay, 0)] = history[i + 1] ?? 0;
+		}
+		let before = 0;
+		// Unlike a loop, this skips the days without a balance.
+		balances.forEach((balance, day) => {
+			const change = (changes[day] ??= {
+				date: addDays(EPOCH, firstDay + day),
+				assetsCents: 0,
+				liabilitiesCents: 0,
+			});
+			change.assetsCents += Math.max(balance, 0) - Math.max(before, 0);
+			change.liabilitiesCents += Math.min(balance, 0) - Math.min(before, 0);
+			before = balance;
+		});
+	}
+	// Drops the days on which no account has a balance.
+	return changes.filter(() => true);
 }
 
 /**

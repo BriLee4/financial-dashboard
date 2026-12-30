@@ -8,16 +8,18 @@ export function todayIn(timeZone: string, now = new Date()): string {
 	}).format(now);
 }
 
-/** Calendar arithmetic on "YYYY-MM-DD", done in UTC so DST never shifts a day. */
+const DAY_MS = 86_400_000;
+
+/**
+ * Calendar arithmetic on "YYYY-MM-DD", done in UTC so DST never shifts a day. Date.parse reads a bare
+ * calendar date as UTC.
+ */
 export function addDays(date: string, days: number): string {
-	const d = new Date(`${date}T00:00:00Z`);
-	d.setUTCDate(d.getUTCDate() + days);
-	return d.toISOString().slice(0, 10);
+	return new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** Date.parse reads a bare calendar date as UTC. */
 export function daysBetween(from: string, to: string): number {
-	return (Date.parse(to) - Date.parse(from)) / 86_400_000;
+	return (Date.parse(to) - Date.parse(from)) / DAY_MS;
 }
 
 /** Shift "YYYY-MM" by a number of months. */
