@@ -15,8 +15,9 @@ export function addDays(date: string, days: number): string {
 	return d.toISOString().slice(0, 10);
 }
 
+/** Date.parse reads a bare calendar date as UTC. */
 export function daysBetween(from: string, to: string): number {
-	return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+	return (Date.parse(to) - Date.parse(from)) / 86_400_000;
 }
 
 /** Shift "YYYY-MM" by a number of months. */
