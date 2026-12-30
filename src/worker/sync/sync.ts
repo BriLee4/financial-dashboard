@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import type { SyncResultDto } from "../../shared/contract.ts";
 import { todayIn } from "../dates.ts";
@@ -66,11 +66,20 @@ export async function readAccessToken(env: AppEnv, connection: Connection): Prom
  * Workers Free allows 10. The rest continues on the next run.
  */
 const MAX_PAGES = 2;
+/** Scheduled runs usually start cold, which uses up most of the CPU before the first page. */
+const SCHEDULED_PAGES = 1;
 /** Workers Free allows 50 outgoing requests per invocation; this leaves some spare. */
 const MAX_REQUESTS = 45;
 
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+/** Plaid checks a bank one to four times a day, so asking more often finds nothing new. */
+const ROUTINE_MS = 6 * 60 * MINUTE_MS;
+/** After a failure that may pass, or while the bank is still preparing data. */
+const RETRY_MS = 15 * MINUTE_MS;
+
 /** Longer than a run can take: at most MAX_PAGES + 1 requests of 20 seconds each. */
-const LOCK_MS = 2 * 60_000;
+const LOCK_MS = 2 * MINUTE_MS;
 /**
  * Left in the lock column by a run that broke unexpectedly. It counts as expired but, like the lock
  * of a run that crashed, it isn't null. That tells the next run to recompute every rule, because
@@ -92,6 +101,9 @@ function parsePosition(stored: string | null): Position {
 		: { start: stored, next: stored };
 }
 
+const isUnlocked = (now: Date) =>
+	or(isNull(connections.syncLockedUntil), lt(connections.syncLockedUntil, now.toISOString()));
+
 const holdsLock = (connectionId: string, lock: string) =>
 	and(eq(connections.id, connectionId), eq(connections.syncLockedUntil, lock));
 
@@ -101,6 +113,7 @@ export async function syncConnection(
 	maxPages = MAX_PAGES,
 ): Promise<SyncResult> {
 	const { db } = ctx;
+	const after = (ms: number) => new Date(ctx.now().getTime() + ms).toISOString();
 	const result: SyncResult = {
 		connectionId,
 		status: "ok",
@@ -111,7 +124,7 @@ export async function syncConnection(
 	};
 
 	// The lock's expiry also identifies its holder: only one run can set any given value.
-	const lock = new Date(ctx.now().getTime() + LOCK_MS).toISOString();
+	const lock = after(LOCK_MS);
 	const [[before], [connection]] = await db.batch([
 		db
 			.select({ lock: connections.syncLockedUntil })
@@ -119,28 +132,29 @@ export async function syncConnection(
 			.where(eq(connections.id, connectionId)),
 		db
 			.update(connections)
-			.set({ syncLockedUntil: lock })
-			.where(
-				and(
-					eq(connections.id, connectionId),
-					or(
-						isNull(connections.syncLockedUntil),
-						lt(connections.syncLockedUntil, ctx.now().toISOString()),
-					),
-				),
-			)
+			// The next time is replaced below, unless this run is killed.
+			.set({ syncLockedUntil: lock, nextSyncAt: after(RETRY_MS) })
+			.where(and(eq(connections.id, connectionId), isUnlocked(ctx.now())))
 			.returning(),
 	]);
 	if (!connection) {
 		return { ...result, status: "skipped" };
 	}
 
+	/** In case a bank never reports being ready, it's treated like any other after a day. */
+	const isNew = Date.parse(connection.createdAt) > ctx.now().getTime() - DAY_MS;
 	const outcome: Partial<Connection> = { syncLockedUntil: null };
 	try {
 		if (before?.lock) {
 			await applyRules(db);
 		}
-		result.status = await runSync(ctx, connection, lock, maxPages, result);
+		const { finished, historyPending } = await runSync(ctx, connection, lock, maxPages, result);
+		result.status = finished && !(historyPending && isNew) ? "ok" : "partial";
+		if (result.status === "ok") {
+			outcome.nextSyncAt = after(ROUTINE_MS);
+		} else if (result.added + result.modified + result.removed > 0) {
+			outcome.nextSyncAt = null;
+		}
 		outcome.status = "active";
 		outcome.lastError = null;
 		outcome.lastSyncedAt = ctx.now().toISOString();
@@ -150,6 +164,9 @@ export async function syncConnection(
 			result.status = "partial";
 			outcome.status = "active";
 			outcome.lastError = null;
+			if (!isNew) {
+				outcome.nextSyncAt = after(ROUTINE_MS);
+			}
 		} else {
 			result.status = "error";
 			result.error = known?.message ?? "The sync failed unexpectedly. It will be retried.";
@@ -158,6 +175,9 @@ export async function syncConnection(
 				outcome.status = "needs_reauth";
 			} else if (known?.kind !== "retryable") {
 				outcome.status = "error";
+			}
+			if (known && known.kind !== "retryable") {
+				outcome.nextSyncAt = after(DAY_MS);
 			}
 			if (!known) {
 				outcome.syncLockedUntil = BROKEN_RUN;
@@ -181,7 +201,7 @@ async function runSync(
 	lock: string,
 	maxPages: number,
 	result: SyncResult,
-): Promise<"ok" | "partial"> {
+): Promise<{ finished: boolean; historyPending: boolean }> {
 	const { db } = ctx;
 	const provider = ctx.provider(connection.provider);
 	const accessToken = await ctx.accessToken(connection);
@@ -204,7 +224,7 @@ async function runSync(
 		),
 	]);
 	if (!hasTransactions) {
-		return "ok";
+		return { finished: true, historyPending: false };
 	}
 
 	const { start, next } = parsePosition(connection.cursor);
@@ -244,14 +264,62 @@ async function runSync(
 		result.modified += page.modified.length;
 		result.removed += page.removedExternalIds.length;
 		if (!page.hasMore) {
-			return "ok";
+			return { finished: true, historyPending: page.historyPending };
 		}
 		cursor = page.nextCursor;
 	}
-	return "partial";
+	return { finished: false, historyPending: false };
 }
 
-/** Syncs every connection in turn, longest-waiting first. One failure doesn't stop the others. */
+/**
+ * Syncs the connection that has been due the longest, if any. Only one, so that each has a run's
+ * CPU to itself and a slow bank holds up no other.
+ */
+export async function syncNext(ctx: SyncContext): Promise<SyncResult | null> {
+	const now = ctx.now();
+	const [due] = await ctx.db
+		.select({ id: connections.id })
+		.from(connections)
+		.where(
+			and(
+				or(isNull(connections.nextSyncAt), lte(connections.nextSyncAt, now.toISOString())),
+				isUnlocked(now),
+			),
+		)
+		// Nulls sort first.
+		.orderBy(asc(connections.nextSyncAt), asc(connections.createdAt))
+		.limit(1);
+	return due ? attemptSync(ctx, due.id, SCHEDULED_PAGES) : null;
+}
+
+async function attemptSync(
+	ctx: SyncContext,
+	connectionId: string,
+	maxPages: number,
+): Promise<SyncResult> {
+	try {
+		return await syncConnection(ctx, connectionId, maxPages);
+	} catch (error) {
+		// Only the database can fail here; syncConnection handles everything else.
+		console.error("sync aborted", {
+			connectionId,
+			name: error instanceof Error ? error.name : null,
+		});
+		return {
+			connectionId,
+			status: "error",
+			added: 0,
+			modified: 0,
+			removed: 0,
+			error: "The sync couldn't start. It will be retried.",
+		};
+	}
+}
+
+/**
+ * Syncs every connection in turn, longest-waiting first. One failure doesn't stop the others. Only
+ * the demo can afford this; real banks take a run each.
+ */
 export async function syncAll(ctx: SyncContext): Promise<Array<SyncResult>> {
 	const rows = await ctx.db
 		.select({ id: connections.id })
@@ -263,23 +331,7 @@ export async function syncAll(ctx: SyncContext): Promise<Array<SyncResult>> {
 
 	const results: Array<SyncResult> = [];
 	for (const { id } of rows) {
-		try {
-			results.push(await syncConnection(ctx, id, maxPages));
-		} catch (error) {
-			// Only the database can fail here; syncConnection handles everything else.
-			console.error("sync aborted", {
-				connectionId: id,
-				name: error instanceof Error ? error.name : null,
-			});
-			results.push({
-				connectionId: id,
-				status: "error",
-				added: 0,
-				modified: 0,
-				removed: 0,
-				error: "The sync couldn't start. It will be retried.",
-			});
-		}
+		results.push(await attemptSync(ctx, id, maxPages));
 	}
 	return results;
 }
