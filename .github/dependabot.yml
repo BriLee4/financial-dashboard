@@ -7,6 +7,19 @@ updates:
     # Leaves time for a compromised release to be noticed. Security updates ignore it.
     cooldown:
       default-days: 7
+    # These need exactly matching versions, in "overrides" too, which Dependabot can't keep in step.
+    # Update them together by hand: vite-plus names the other two versions in its dependencies.
+    # Listing update types keeps security updates on.
+    ignore:
+      - dependency-name: vite-plus
+        update-types:
+          [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: vite
+        update-types:
+          [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: vitest
+        update-types:
+          [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
