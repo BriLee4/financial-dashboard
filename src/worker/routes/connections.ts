@@ -1,4 +1,4 @@
-import { asc, count, eq } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { z } from "zod";
 import { exchangeInput, linkTokenInput } from "../../shared/contract.ts";
@@ -9,7 +9,7 @@ import type { AppEnv, HonoEnv } from "../env.ts";
 import { ApiError } from "../http.ts";
 import { getProvider } from "../providers/index.ts";
 import { encryptToken } from "../security/crypto.ts";
-import { createSyncContext, readAccessToken, syncAll, syncConnection } from "../sync/sync.ts";
+import { createSyncContext, readAccessToken, syncConnection } from "../sync/sync.ts";
 import { validate } from "./validate.ts";
 
 /** Columns are listed so that the token ciphertext can't slip into a response. */
@@ -22,6 +22,8 @@ function selectConnections(env: AppEnv) {
 			status: connections.status,
 			lastSyncedAt: connections.lastSyncedAt,
 			lastError: connections.lastError,
+			// Partway through an update, the cursor is JSON.
+			importing: sql`coalesce(${connections.cursor} LIKE '{%', false)`.mapWith(Boolean),
 			accountCount: count(accounts.id),
 		})
 		.from(connections)
@@ -134,7 +136,4 @@ export const connectionRoutes = new Hono<HonoEnv>()
 		}
 		await createDb(c.env.DB).delete(connections).where(eq(connections.id, connection.id));
 		return c.body(null, 204);
-	})
-	.post("/sync", async (c) => {
-		return c.json<SyncResultDto>({ results: await syncAll(createSyncContext(c.env)) });
 	});

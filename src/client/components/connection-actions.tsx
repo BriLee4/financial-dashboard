@@ -73,7 +73,7 @@ function describeSync(results: SyncResults, nameOf: (connectionId: string) => st
 			case "error":
 				return [`${name}: ${error ?? "The sync didn't finish. Try again later."}`];
 			case "partial":
-				return [`${name} hasn't sent everything yet, so sync again in a few minutes.`];
+				return [`${name} hasn't sent everything yet. The rest will arrive by itself.`];
 			case "skipped":
 				return [`${name} is already syncing.`];
 			default:
