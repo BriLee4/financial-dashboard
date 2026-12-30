@@ -2,11 +2,12 @@ import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 
 /**
- * Placeholders that work for local development. After `cf d1 create`, replace them with the
- * real database IDs (they aren't secret). Deploying with a placeholder fails.
+ * Not secret. To deploy your own copy, replace them with the IDs `cf d1 create` prints. The private
+ * one is still a placeholder: it works for local development, but deploying with it fails.
+ * The demo's is repeated in package.json, for local migrations.
  */
 const DATABASE_IDS = {
-	demo: "00000000-0000-4000-8000-000000000001",
+	demo: "533bb877-9437-4c92-84ae-7091f42278f3",
 	private: "00000000-0000-4000-8000-000000000002",
 };
 

@@ -11,7 +11,7 @@
 		"test": "vp test",
 		"typecheck": "cf workers types && vp check --no-fmt --no-lint",
 		"db:generate": "drizzle-kit generate",
-		"db:migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local",
+		"db:migrate:local": "cf d1 migrations apply 533bb877-9437-4c92-84ae-7091f42278f3 --local",
 		"predev": "npm run db:migrate:local",
 		"preview": "npm run db:migrate:local && vp preview",
 		"test:e2e": "cf build && playwright test"
