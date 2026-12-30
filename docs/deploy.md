@@ -92,6 +92,16 @@ If it has its own Cloudflare account, sign in to that one first with `npx cf aut
 
 8. Check it: a private browser window should show the Access sign-in page, and signing in should open the app.
 
+### Replacing the encryption key
+
+Do this if `.dev.vars.private` may have been seen by someone else.
+
+1. Generate a new key and set `TOKEN_ENCRYPTION_KEY` to `<new key>,<old key>`, with no spaces. Deploy.
+2. Press **Sync all** on the Accounts page. Every bank it reaches is saved again under the new key, including those that need you to sign in again.
+3. Remove the comma and the old key, deploy, and sync again. If a bank now says its credential can't be read, put the old key back and repeat step 2.
+
+Keep the old key in your password manager until every bank has synced without it. If that file was seen, replace the Plaid secret in the Plaid dashboard too. If someone may also have a copy of the database, a new key isn't enough, because they can already read the bank tokens: disconnect every bank.
+
 ## Plaid
 
 1. Start with `PLAID_ENV` set to `sandbox` in `cloudflare.config.ts` and your Sandbox secret. Plaid's test login is `user_good` / `pass_good`.

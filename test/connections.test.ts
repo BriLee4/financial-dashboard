@@ -14,6 +14,7 @@ import { createDb } from "../src/worker/db/client.ts";
 import { connections, transactions } from "../src/worker/db/schema.ts";
 import { decryptToken } from "../src/worker/security/crypto.ts";
 import { app } from "../src/worker/app.ts";
+import { createSyncContext, syncAll } from "../src/worker/sync/sync.ts";
 import {
 	accessToken,
 	ENCRYPTION_KEY,
@@ -80,6 +81,10 @@ async function connect(input: object = {}): Promise<ConnectionDto> {
 	const connection = connectionDto.parse(await response.json());
 	await signedIn("POST", `/api/connections/${connection.id}/sync`);
 	return connection;
+}
+
+async function syncWith(encryptionKey: string) {
+	return syncAll(createSyncContext({ ...privateEnv, TOKEN_ENCRYPTION_KEY: encryptionKey }));
 }
 
 async function errorCode(response: Response): Promise<string> {
@@ -282,6 +287,15 @@ describe("private mode, end to end", () => {
 		]) {
 			expect(everything).not.toContain(secret);
 		}
+	});
+
+	it("moves saved credentials to a new encryption key", async () => {
+		mockPlaid();
+		await connect();
+		const newKey = btoa("n".repeat(32));
+		expect(await syncWith(newKey)).toMatchObject([{ status: "error" }]);
+		expect(await syncWith(`${newKey},${ENCRYPTION_KEY}`)).toMatchObject([{ status: "ok" }]);
+		expect(await syncWith(newKey)).toMatchObject([{ status: "ok" }]);
 	});
 
 	it("saves an edit to a transaction, which survives the next sync", async () => {
