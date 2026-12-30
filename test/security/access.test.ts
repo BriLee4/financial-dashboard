@@ -27,12 +27,27 @@ async function visit(token: string | null, env: Partial<AppEnv> = {}, path = "/a
 	);
 }
 
-async function postSync(headers: Record<string, string>) {
+async function read(path: string, site: string, mode: AppEnv["APP_MODE"] = "private") {
+	const headers = { "Cf-Access-Jwt-Assertion": await accessToken(), "Sec-Fetch-Site": site };
+	const response = await app.request(
+		path,
+		{ headers },
+		{ ...privateEnv, APP_MODE: mode, ASSETS: assets },
+	);
+	return response.status;
+}
+
+async function writeBudget(headers: Record<string, string>) {
 	return app.request(
-		"https://finance.example.com/api/sync",
+		"https://finance.example.com/api/budgets/dining",
 		{
-			method: "POST",
-			headers: { "Cf-Access-Jwt-Assertion": await accessToken(), ...headers },
+			method: "PUT",
+			headers: {
+				"Cf-Access-Jwt-Assertion": await accessToken(),
+				"Content-Type": "application/json",
+				...headers,
+			},
+			body: JSON.stringify({ amountCents: 100 }),
 		},
 		privateEnv,
 	);
@@ -124,7 +139,7 @@ describe("Cloudflare Access", () => {
 	});
 });
 
-describe("cross-site writes", () => {
+describe("cross-site requests", () => {
 	it.each([
 		["another site", { "Sec-Fetch-Site": "cross-site" }],
 		["a sibling subdomain", { "Sec-Fetch-Site": "same-site" }],
@@ -135,11 +150,22 @@ describe("cross-site writes", () => {
 		],
 		["an unlabelled client", {}],
 	])("refuses writes from %s", async (_name, headers) => {
-		expect((await postSync(headers)).status).toBe(403);
+		expect((await writeBudget(headers)).status).toBe(403);
+	});
+
+	it("refuses private reads by other sites, but not links to the app", async () => {
+		for (const site of ["cross-site", "same-site"]) {
+			expect(await read("/api/transactions?search=clinic", site)).toBe(403);
+			expect(await read("/accounts?oauth_state_id=1", site)).toBe(200);
+		}
+		expect(await read("/api/connections", "same-origin")).toBe(200);
+		expect(await read("/api/connections", "none")).toBe(200);
+		// The demo has nothing to hide, and people may link to its API.
+		expect(await read("/api/meta", "cross-site", "demo")).toBe(200);
 	});
 
 	it("allows writes from the app itself", async () => {
-		expect((await postSync({ "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
-		expect((await postSync({ Origin: "https://finance.example.com" })).status).toBe(200);
+		expect((await writeBudget({ "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
+		expect((await writeBudget({ Origin: "https://finance.example.com" })).status).toBe(200);
 	});
 });

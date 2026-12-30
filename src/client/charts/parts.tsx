@@ -12,9 +12,11 @@ export const gridProps = { vertical: false, stroke: "var(--line)" } as const;
 export function TooltipCard({
 	title,
 	rows,
+	hint,
 }: {
 	title: string;
 	rows: Array<{ label: string; value: string; color?: string }>;
+	hint?: ReactNode;
 }): ReactNode {
 	return (
 		<div className="rounded-md border border-line-strong bg-surface px-3 py-2 text-xs shadow-md">
@@ -34,6 +36,7 @@ export function TooltipCard({
 					</div>
 				))}
 			</dl>
+			{hint && <p className="mt-1.5 text-ink-2">{hint}</p>}
 		</div>
 	);
 }

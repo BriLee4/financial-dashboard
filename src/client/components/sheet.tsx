@@ -24,10 +24,13 @@ export function useIsOpen(): RefObject<boolean> {
  */
 export function Sheet({
 	title,
+	actions,
 	onClose,
 	children,
 }: {
 	title: string;
+	/** Buttons next to Close. */
+	actions?: ReactNode;
 	onClose: () => void;
 	children: ReactNode;
 }) {
@@ -68,9 +71,12 @@ export function Sheet({
 					<h2 id={id} className="font-semibold">
 						{title}
 					</h2>
-					<IconButton label="Close" onClick={onClose}>
-						<X aria-hidden className="size-4" />
-					</IconButton>
+					<div className="flex items-center gap-1">
+						{actions}
+						<IconButton label="Close" onClick={onClose}>
+							<X aria-hidden className="size-4" />
+						</IconButton>
+					</div>
 				</header>
 				<div className="flex flex-col gap-5 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
 					{children}

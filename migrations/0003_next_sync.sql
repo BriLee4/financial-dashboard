@@ -1,0 +1,1 @@
+ALTER TABLE `connections` ADD `next_sync_at` text;

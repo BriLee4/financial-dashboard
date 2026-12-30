@@ -30,9 +30,12 @@ export default defineConfig(({ mode }) => {
 				// The private Worker authenticates every request, static files included.
 				runWorkerFirst: isPrivate ? true : ["/api/*"],
 			},
+			// These run old versions against the live database, so a flaw fixed since would stay reachable.
+			previewUrls: false,
 			// Searches put merchant names in URLs, which must stay out of the logs.
 			observability: { enabled: true, redactQueryString: true, logs: { enabled: true } },
-			triggers: [triggers.scheduled({ schedule: "0 11 * * *" })],
+			// The private app syncs one bank per run, and only when one is due: see docs/bank-sync.md.
+			triggers: [triggers.scheduled({ schedule: isPrivate ? "*/2 * * * *" : "0 11 * * *" })],
 			env: {
 				APP_MODE: bindings.text(isPrivate ? "private" : "demo"),
 				APP_TIMEZONE: bindings.text("America/New_York"),

@@ -157,6 +157,15 @@ export type TransactionDto = z.infer<typeof transactionDto>;
 export const transactionsPageDto = z.object({
 	items: z.array(transactionDto),
 	nextCursor: z.string().nullable(),
+	/** Of everything that matches, not only this page. Only on the first page of a filtered list. */
+	totals: z
+		.object({
+			count: z.number().int(),
+			/** These follow the same rules as the monthly totals, so transfers only add to `count`. */
+			incomeCents: cents,
+			spendingCents: cents,
+		})
+		.optional(),
 });
 export type TransactionsPageDto = z.infer<typeof transactionsPageDto>;
 
@@ -207,6 +216,8 @@ export const connectionDto = z.object({
 	status: z.enum(["active", "needs_reauth", "error"]),
 	lastSyncedAt: z.string().nullable(),
 	lastError: z.string().nullable(),
+	/** Transactions are still being fetched, a part at a time. */
+	importing: z.boolean(),
 	accountCount: z.number().int(),
 });
 export type ConnectionDto = z.infer<typeof connectionDto>;
@@ -236,7 +247,7 @@ export const exchangeInput = z.object({
 });
 export type ExchangeInput = z.input<typeof exchangeInput>;
 
-/** POST /api/sync (every connection) and POST /api/connections/:id/sync */
+/** POST /api/connections/:id/sync. One connection per request, as each needs its own CPU allowance. */
 export const syncResultDto = z.object({
 	results: z.array(
 		z.object({

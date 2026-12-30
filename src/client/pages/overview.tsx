@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { lazy, useState } from "react";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { netWorthRange } from "../../shared/contract.ts";
 import type { NetWorthDto, NetWorthRange } from "../../shared/contract.ts";
 import {
@@ -41,6 +41,7 @@ import {
 	previousPeriodLabel,
 } from "../lib/format.ts";
 import { comparisonStart } from "../lib/net-worth.ts";
+import { merchantPath } from "../lib/links.ts";
 
 const NetWorthChart = lazy(() => import("../charts/net-worth-chart.tsx"));
 const CashFlowChart = lazy(() => import("../charts/cash-flow-chart.tsx"));
@@ -59,7 +60,10 @@ const RECENT_SHOWN = 8;
 
 function MoreLink({ to, children }: { to: string; children: ReactNode }) {
 	return (
-		<Link to={to} className="text-xs font-medium text-accent-ink hover:underline">
+		<Link
+			to={to}
+			className="relative text-xs font-medium text-accent-ink hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
+		>
 			{children}
 		</Link>
 	);
@@ -113,8 +117,27 @@ function netWorthTableRows(series: NetWorthDto) {
 		}));
 }
 
+const RANGE_KEY = "net-worth-range";
+
+/** The range picked last, on this device. */
+function readRange(): NetWorthRange {
+	try {
+		return netWorthRange.catch("90d").parse(localStorage.getItem(RANGE_KEY));
+	} catch {
+		return "90d";
+	}
+}
+
+function storeRange(range: NetWorthRange) {
+	try {
+		localStorage.setItem(RANGE_KEY, range);
+	} catch {
+		// The choice still applies until the page is left.
+	}
+}
+
 function NetWorthPanel() {
-	const [range, setRange] = useState<NetWorthRange>("90d");
+	const [range, setRange] = useState(readRange);
 	const query = useQuery(netWorthQuery(range));
 	const { showTable, toggle } = useTableToggle("net worth");
 
@@ -128,7 +151,11 @@ function NetWorthPanel() {
 						label="Net worth range"
 						options={RANGE_OPTIONS}
 						value={range}
-						onChange={(value) => setRange(netWorthRange.parse(value))}
+						onChange={(value) => {
+							const next = netWorthRange.parse(value);
+							setRange(next);
+							storeRange(next);
+						}}
 					/>
 					{toggle}
 				</div>
@@ -262,8 +289,11 @@ function MonthPanel() {
 	);
 }
 
+const monthHref = (month: string) => `/spending?month=${month}`;
+
 function CashFlowPanel() {
 	const { today } = useMeta();
+	const navigate = useNavigate();
 	const query = useQuery(cashFlowQuery(12));
 	const { showTable, toggle } = useTableToggle("cash flow");
 
@@ -309,7 +339,13 @@ function CashFlowPanel() {
 							rows={months.toReversed().map((month) => ({
 								key: month.month,
 								cells: [
-									formatDate(month.month, "monthYear"),
+									<Link
+										key="month"
+										to={monthHref(month.month)}
+										className="text-accent-ink hover:underline"
+									>
+										{formatDate(month.month, "monthYear")}
+									</Link>,
 									formatMoney(month.incomeCents),
 									formatMoney(month.spendingCents),
 									formatMoney(month.netCents, { sign: "always" }),
@@ -319,9 +355,13 @@ function CashFlowPanel() {
 					) : (
 						<ChartArea
 							className="h-72 lg:h-80"
-							label="Income and spending by month. The table view has the same figures."
+							label="Income and spending by month. Arrow keys move between months and Enter opens one. The table view has the same figures."
 						>
-							<CashFlowChart data={months} currentMonth={today.slice(0, 7)} />
+							<CashFlowChart
+								data={months}
+								currentMonth={today.slice(0, 7)}
+								onOpen={(month) => void navigate(monthHref(month))}
+							/>
 						</ChartArea>
 					)
 				}
@@ -386,7 +426,9 @@ function UpcomingPanel() {
 								<li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2">
 									<div className="min-w-0">
 										<p className="flex items-center gap-2 font-medium">
-											<span className="truncate">{item.merchant}</span>
+											<Link to={merchantPath(item.merchant)} className="truncate hover:underline">
+												{item.merchant}
+											</Link>
 											{item.status === "missed" && <Badge tone="bad">Overdue</Badge>}
 										</p>
 										<p className="text-xs text-ink-2">

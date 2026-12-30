@@ -1,4 +1,4 @@
-import { asc, count, eq } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { z } from "zod";
 import { exchangeInput, linkTokenInput } from "../../shared/contract.ts";
@@ -9,7 +9,7 @@ import type { AppEnv, HonoEnv } from "../env.ts";
 import { ApiError } from "../http.ts";
 import { getProvider } from "../providers/index.ts";
 import { encryptToken } from "../security/crypto.ts";
-import { createSyncContext, readAccessToken, syncAll, syncConnection } from "../sync/sync.ts";
+import { createSyncContext, readAccessToken, syncConnection } from "../sync/sync.ts";
 import { validate } from "./validate.ts";
 
 /** Columns are listed so that the token ciphertext can't slip into a response. */
@@ -22,6 +22,8 @@ function selectConnections(env: AppEnv) {
 			status: connections.status,
 			lastSyncedAt: connections.lastSyncedAt,
 			lastError: connections.lastError,
+			// Partway through an update, the cursor is JSON.
+			importing: sql`coalesce(${connections.cursor} LIKE '{%', false)`.mapWith(Boolean),
 			accountCount: count(accounts.id),
 		})
 		.from(connections)
@@ -43,9 +45,28 @@ async function findConnection(env: AppEnv, id: string) {
 	return connection;
 }
 
+/**
+ * The demo fills any empty database it is given. A bank added to that same database would be public
+ * until the demo next checks it.
+ */
+async function refuseDemoDatabase(env: AppEnv) {
+	const [demo] = await createDb(env.DB)
+		.select({ id: connections.id })
+		.from(connections)
+		.where(eq(connections.provider, "fake"))
+		.limit(1);
+	if (demo) {
+		throw new ApiError(
+			"forbidden",
+			"This database holds the demo's data. Give the private app its own before connecting a bank.",
+		);
+	}
+}
+
 async function createLinkToken(env: AppEnv, input: z.output<typeof linkTokenInput>) {
 	const provider = getProvider(env, "plaid");
 	if (!input.connectionId) {
+		await refuseDemoDatabase(env);
 		return provider.createLinkToken({ kind: input.kind });
 	}
 	const connection = await findConnection(env, input.connectionId);
@@ -58,6 +79,7 @@ async function createLinkToken(env: AppEnv, input: z.output<typeof linkTokenInpu
 /** Stores a new connection's token, encrypted, and returns the connection's ID. */
 async function saveConnection(env: AppEnv, input: z.output<typeof exchangeInput>): Promise<string> {
 	const db = createDb(env.DB);
+	await refuseDemoDatabase(env);
 	if (input.institutionId && !input.allowDuplicate) {
 		const [duplicate] = await db
 			.select({ id: connections.id })
@@ -134,7 +156,4 @@ export const connectionRoutes = new Hono<HonoEnv>()
 		}
 		await createDb(c.env.DB).delete(connections).where(eq(connections.id, connection.id));
 		return c.body(null, 204);
-	})
-	.post("/sync", async (c) => {
-		return c.json<SyncResultDto>({ results: await syncAll(createSyncContext(c.env)) });
 	});

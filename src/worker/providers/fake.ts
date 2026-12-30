@@ -409,6 +409,7 @@ export function createFakeProvider(today: string): BankProvider {
 					removedExternalIds: [],
 					nextCursor: cursor,
 					hasMore: false,
+					historyPending: false,
 				};
 			}
 
@@ -446,7 +447,14 @@ export function createFakeProvider(today: string): BankProvider {
 					});
 				}
 			}
-			return { added, modified: [], removedExternalIds, nextCursor: end, hasMore: end < today };
+			return {
+				added,
+				modified: [],
+				removedExternalIds,
+				nextCursor: end,
+				hasMore: end < today,
+				historyPending: false,
+			};
 		},
 
 		async createLinkToken() {

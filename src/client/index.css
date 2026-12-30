@@ -128,6 +128,8 @@ dialog::backdrop {
 	--animate-rise: rise 0.2s ease-out;
 	--animate-grow: grow 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 
+	--animate-grow-up: grow-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+
 	@keyframes appear {
 		from {
 			opacity: 0;
@@ -142,6 +144,11 @@ dialog::backdrop {
 	@keyframes grow {
 		from {
 			transform: scaleX(0);
+		}
+	}
+	@keyframes grow-up {
+		from {
+			transform: scaleY(0);
 		}
 	}
 }

@@ -92,6 +92,7 @@ export function connection(
 		status: "active",
 		lastSyncedAt: META.lastSyncedAt,
 		lastError: null,
+		importing: false,
 		accountCount: 1,
 		...values,
 	};

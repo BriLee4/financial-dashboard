@@ -8,7 +8,7 @@ export interface AppEnv {
 	PLAID_REDIRECT_URI?: string;
 	PLAID_CLIENT_ID?: string;
 	PLAID_SECRET?: string;
-	/** Base64-encoded 32-byte AES-GCM key. */
+	/** Base64-encoded 32-byte AES-GCM key, or "new,old" while replacing one. */
 	TOKEN_ENCRYPTION_KEY?: string;
 	/** e.g. "your-team.cloudflareaccess.com" */
 	ACCESS_TEAM_DOMAIN?: string;
