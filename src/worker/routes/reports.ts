@@ -1,4 +1,4 @@
-import { and, between, desc, eq, gte, lt, max, ne, or, sql } from "drizzle-orm";
+import { and, between, desc, eq, gte, lt, lte, max, ne, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isoMonth, netWorthRange } from "../../shared/contract.ts";
@@ -191,11 +191,16 @@ function balanceTotals(db: Db) {
 /**
  * Daily movement of the totals before `today`. Snapshots older than `start` collapse into it as
  * opening balances. Working with each account's change since its own last snapshot carries balances
- * across gaps without loading a row per account per day.
+ * across gaps without loading a row per account per day. Reading starts at each account's last
+ * snapshot up to `start`, because D1 bills by rows read and years of snapshots add up.
  */
 function balanceChanges(db: Db, start: string, today: string) {
 	const balance = snapshots.balanceCents;
 	const last = sql`lag(${balance}) OVER (PARTITION BY ${snapshots.accountId} ORDER BY ${snapshots.date})`;
+	const opening = db
+		.select({ date: max(snapshots.date) })
+		.from(snapshots)
+		.where(and(eq(snapshots.accountId, accounts.id), lte(snapshots.date, start)));
 	const moves = db
 		.select({
 			date: sql<string>`max(${snapshots.date}, ${start})`.as("move_date"),
@@ -204,7 +209,13 @@ function balanceChanges(db: Db, start: string, today: string) {
 		})
 		.from(snapshots)
 		.innerJoin(accounts, eq(accounts.id, snapshots.accountId))
-		.where(and(eq(accounts.currency, "USD"), lt(snapshots.date, today)))
+		.where(
+			and(
+				eq(accounts.currency, "USD"),
+				gte(snapshots.date, sql`coalesce(${opening}, ${start})`),
+				lt(snapshots.date, today),
+			),
+		)
 		.as("moves");
 	return db
 		.select({

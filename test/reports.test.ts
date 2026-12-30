@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -8,6 +9,7 @@ import {
 	spendingDto,
 	summaryDto,
 } from "../src/shared/contract.ts";
+import { addDays } from "../src/worker/dates.ts";
 import { accounts } from "../src/worker/db/schema.ts";
 import {
 	db,
@@ -237,6 +239,25 @@ describe("GET /api/net-worth", () => {
 			assetsCents: 700,
 			liabilitiesCents: 0,
 		});
+	});
+
+	it("reads only the days it shows, however long the history is", async () => {
+		await seedAccount("checking", { balanceCents: 700 });
+		await seedAccount("savings", { balanceCents: 50 });
+		const history = Array.from({ length: 400 }, (_, i) => [addDays("2026-03-09", -i), i] as const);
+		for (let i = 0; i < history.length; i += 30) {
+			await seedSnapshots("checking", Object.fromEntries(history.slice(i, i + 30)));
+		}
+		await seedSnapshots("savings", { "2026-03-08": 50 });
+
+		const batch = vi.spyOn(env.DB, "batch");
+		const series = await get("/api/net-worth?range=30d", netWorthDto);
+		const results = await batch.mock.results[0]?.value;
+		batch.mockRestore();
+		expect(results?.[0]?.meta.rows_read).toBeLessThan(history.length);
+		// 29 days before the newest snapshot, whose balance is 0.
+		expect(series[0]).toMatchObject({ date: "2026-02-08", assetsCents: 29 });
+		expect(series.at(-2)).toMatchObject({ date: "2026-03-09", assetsCents: 50 });
 	});
 
 	it("shows today for an account that has no history yet", async () => {
