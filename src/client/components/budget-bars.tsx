@@ -44,7 +44,7 @@ function BudgetMeter({
 			>
 				<span className="flex h-full origin-left animate-grow gap-0.5">
 					<span
-						className="shrink-0 rounded-r bg-accent transition-[width] duration-300"
+						className="rounded-r bg-accent transition-[width] duration-300"
 						style={{ width: `${filled * 100}%` }}
 					/>
 					{isOver && <span className="min-w-1 flex-1 rounded-r bg-bad" />}
