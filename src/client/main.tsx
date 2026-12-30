@@ -6,7 +6,8 @@ import { ApiError } from "./api/client.ts";
 import { metaQuery } from "./api/queries.ts";
 import { ConnectionActionsProvider } from "./components/connection-actions.tsx";
 import { ToastProvider } from "./components/toast.tsx";
-import { router } from "./router.tsx";
+import { preloadLinkedPages } from "./preload.ts";
+import { createRouter } from "./router.tsx";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -26,6 +27,8 @@ const queryClient = new QueryClient({
 
 // Every page needs this, so don't wait for the page's code to ask.
 void queryClient.prefetchQuery(metaQuery);
+const router = createRouter(queryClient);
+preloadLinkedPages(queryClient);
 
 const root = document.getElementById("root");
 if (!root) {

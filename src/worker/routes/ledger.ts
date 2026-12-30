@@ -29,7 +29,7 @@ import {
 	transactionOverrides as overrides,
 	transactions,
 } from "../db/schema.ts";
-import { effectiveCategoryId, isCountable, isExcluded } from "../domain/effective.ts";
+import { effectiveCategoryId, isCountable, isExcluded, isKind } from "../domain/effective.ts";
 import { monthRange } from "../domain/periods.ts";
 import { applyAllRulesStatement } from "../domain/rules.ts";
 import type { HonoEnv } from "../env.ts";
@@ -258,7 +258,7 @@ function selectTransactions(db: Db) {
 }
 
 const sumOf = (kind: CategoryDto["kind"]) =>
-	sql`coalesce(sum(iif(${isCountable} AND ${categories.kind} = ${kind}, ${transactions.amountCents}, 0)), 0)`;
+	sql`coalesce(sum(iif(${isCountable} AND ${isKind(kind)}, ${transactions.amountCents}, 0)), 0)`;
 
 function selectTotals(db: Db) {
 	return db
@@ -269,7 +269,6 @@ function selectTotals(db: Db) {
 		})
 		.from(transactions)
 		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
-		.innerJoin(categories, eq(categories.id, effectiveCategoryId))
 		.$dynamic();
 }
 
