@@ -10,7 +10,7 @@ import type { AppEnv } from "../env.ts";
 import { getProvider } from "../providers/index.ts";
 import { ProviderError } from "../providers/types.ts";
 import type { BankProvider } from "../providers/types.ts";
-import { decryptToken } from "../security/crypto.ts";
+import { decryptToken, renewCiphertext } from "../security/crypto.ts";
 import {
 	applyPage,
 	deleteUneditedPending,
@@ -47,18 +47,27 @@ export async function readAccessToken(env: AppEnv, connection: Connection): Prom
 	if (connection.provider === "fake") {
 		return connection.externalId;
 	}
+	const stored = connection.accessTokenCiphertext ?? "";
+	const keys = env.TOKEN_ENCRYPTION_KEY;
+	let token: string;
+	let renewed: string | null;
 	try {
-		return await decryptToken(
-			connection.accessTokenCiphertext ?? "",
-			connection.id,
-			env.TOKEN_ENCRYPTION_KEY,
-		);
+		token = await decryptToken(stored, connection.id, keys);
+		renewed = await renewCiphertext(stored, connection.id, keys);
 	} catch {
 		throw new ProviderError(
 			"fatal",
 			"The saved bank credential can't be read. Check the encryption key.",
 		);
 	}
+	if (renewed) {
+		await createDb(env.DB)
+			.update(connections)
+			.set({ accessTokenCiphertext: renewed })
+			// Unless the bank was reconnected meanwhile.
+			.where(and(eq(connections.id, connection.id), eq(connections.accessTokenCiphertext, stored)));
+	}
+	return token;
 }
 
 /**
