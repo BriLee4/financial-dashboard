@@ -157,6 +157,15 @@ export type TransactionDto = z.infer<typeof transactionDto>;
 export const transactionsPageDto = z.object({
 	items: z.array(transactionDto),
 	nextCursor: z.string().nullable(),
+	/** Of everything that matches, not only this page. Only on the first page of a filtered list. */
+	totals: z
+		.object({
+			count: z.number().int(),
+			/** These follow the same rules as the monthly totals, so transfers only add to `count`. */
+			incomeCents: cents,
+			spendingCents: cents,
+		})
+		.optional(),
 });
 export type TransactionsPageDto = z.infer<typeof transactionsPageDto>;
 

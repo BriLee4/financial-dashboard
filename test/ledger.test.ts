@@ -155,6 +155,36 @@ describe("GET /api/transactions", () => {
 		expect(await listIds(`?search=${"x".repeat(100)}`)).toEqual([]);
 	});
 
+	it("adds up everything that matches a filter, counting like the monthly totals", async () => {
+		await seedTransactions([
+			{ id: "a", date: "2026-03-01", amount: -500, provider: "dining" },
+			{ id: "b", date: "2026-03-02", amount: -300, provider: "dining" },
+			{ id: "refund", date: "2026-03-03", amount: 100, provider: "dining" },
+			{ id: "excluded", date: "2026-03-04", amount: -40, excluded: true },
+			{ id: "euro", date: "2026-03-05", amount: -40, currency: "EUR" },
+			{ id: "pay", date: "2026-03-06", amount: 9000, provider: "income" },
+			{ id: "move", date: "2026-03-07", amount: -7000, provider: "transfer" },
+			{ id: "earlier", date: "2026-02-07", amount: -20, provider: "dining" },
+		]);
+		const totalsOf = async (query: string) =>
+			(await get(`/api/transactions?${query}`, transactionsPageDto)).totals;
+		expect(await totalsOf("month=2026-03&limit=1")).toEqual({
+			count: 7,
+			incomeCents: 9000,
+			spendingCents: 700,
+		});
+		expect(await totalsOf("categoryId=dining")).toMatchObject({ count: 4, spendingCents: 720 });
+		expect(await totalsOf("search=nothing")).toEqual({
+			count: 0,
+			incomeCents: 0,
+			spendingCents: 0,
+		});
+
+		const first = await get("/api/transactions?month=2026-03&limit=1", transactionsPageDto);
+		expect(await totalsOf(`month=2026-03&cursor=${first.nextCursor}`)).toBeUndefined();
+		expect(await totalsOf("limit=1")).toBeUndefined();
+	});
+
 	it.each([
 		"cursor=",
 		"cursor=!!!",
