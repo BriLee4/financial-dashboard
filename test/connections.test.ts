@@ -334,3 +334,16 @@ describe("demo mode", () => {
 		expect(await db.select().from(connections)).toEqual([]);
 	});
 });
+
+// Last, because it leaves the demo sure that it has checked this database today.
+describe("a private app given the demo's database", () => {
+	it("refuses to put a bank in it, where the demo would serve it", async () => {
+		await app.request("https://demo.example.com/api/meta", {}, env);
+		const calls = mockPlaid();
+		expect((await signedIn("POST", "/api/connections/link-token", {})).status).toBe(403);
+		expect((await exchange()).status).toBe(403);
+		expect(calls).toEqual([]);
+		const response = await app.request("https://demo.example.com/api/connections", {}, env);
+		expect(await response.text()).not.toContain("First Bank");
+	});
+});
