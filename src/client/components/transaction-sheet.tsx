@@ -1,15 +1,18 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "react-router";
 import type { AccountDto, TransactionDto, TransactionPatch } from "../../shared/contract.ts";
 import { errorMessage } from "../api/client.ts";
 import { useCreateRule, usePatchTransaction } from "../api/queries.ts";
 import { accountLabel } from "../lib/accounts.ts";
 import { formatDate } from "../lib/format.ts";
 import { CategorySelect, useCategories } from "./category-select.tsx";
+import { useMeta } from "./meta.tsx";
 import { Amount } from "./money.tsx";
 import { Sheet, useIsOpen } from "./sheet.tsx";
 import { useToast } from "./toast.tsx";
-import { Badge, Button } from "./ui.tsx";
+import { Badge, Button, IconButton } from "./ui.tsx";
 
 const SOURCE_TEXT = {
 	override: "You set this category.",
@@ -23,13 +26,19 @@ export function TransactionSheet({
 	transaction,
 	account,
 	onUpdated,
+	onPrevious,
+	onNext,
 	onClose,
 }: {
 	transaction: TransactionDto;
 	account: AccountDto | undefined;
 	onUpdated: (updated: TransactionDto) => void;
+	/** Undefined at that end of the list. */
+	onPrevious: (() => void) | undefined;
+	onNext: (() => void) | undefined;
 	onClose: () => void;
 }) {
+	const { readOnly } = useMeta();
 	const { nameOf } = useCategories();
 	const patch = usePatchTransaction();
 	const rule = useCreateRule();
@@ -37,7 +46,14 @@ export function TransactionSheet({
 	const isOpen = useIsOpen();
 	const [note, setNote] = useState(transaction.note ?? "");
 	const [status, setStatus] = useState("");
+	const [shownId, setShownId] = useState(transaction.id);
 	const ids = useId();
+	// The sheet stays open from one transaction to the next, so it starts over by itself.
+	if (shownId !== transaction.id) {
+		setShownId(transaction.id);
+		setNote(transaction.note ?? "");
+		setStatus("");
+	}
 	// Show a change while it saves, instead of snapping back to the old value.
 	const pending = patch.isPending ? patch.variables.patch : {};
 	const busy = patch.isPending || rule.isPending;
@@ -51,13 +67,15 @@ export function TransactionSheet({
 	};
 	const save = async (change: TransactionPatch, done: string) => {
 		try {
-			onUpdated(await patch.mutateAsync({ id: transaction.id, patch: change }));
+			onUpdated(await patch.mutateAsync({ id, patch: change }));
 			setStatus(done);
+			return true;
 		} catch (error) {
 			showError(error);
+			return false;
 		}
 	};
-	const { merchant, categoryId } = transaction;
+	const { id, merchant, categoryId } = transaction;
 	const saveRule = async () => {
 		try {
 			await rule.mutateAsync({ matchType: "exact", pattern: merchant, categoryId });
@@ -72,16 +90,76 @@ export function TransactionSheet({
 		void save({ note: note.trim() || null }, "Note saved.");
 	};
 	const noteChanged = note.trim() !== (transaction.note ?? "");
+	/** In the demo nothing can be saved, and saying so when leaving would only be in the way. */
+	const noteIsUnsaved = noteChanged && !readOnly && pending.note === undefined;
+
+	const saveNoteAfterClosing = async (text: string | null) => {
+		try {
+			await patch.mutateAsync({ id, patch: { note: text } });
+			toast({
+				message: text === transaction.note ? "Note restored." : "Note saved.",
+				undo:
+					text === transaction.note ? undefined : () => void saveNoteAfterClosing(transaction.note),
+			});
+		} catch (error) {
+			toast({
+				message: `The note wasn’t saved. ${errorMessage(error)}`,
+				action: { label: "Try again", run: () => void saveNoteAfterClosing(text) },
+			});
+		}
+	};
+	const close = () => {
+		if (noteIsUnsaved) {
+			void saveNoteAfterClosing(note.trim() || null);
+		}
+		onClose();
+	};
+	const leaveFor = async (go: (() => void) | undefined) => {
+		if (go && !busy && (!noteIsUnsaved || (await save({ note: note.trim() || null }, "")))) {
+			go();
+		}
+	};
 
 	return (
-		<Sheet title="Transaction" onClose={onClose}>
-			<div>
+		<Sheet
+			title="Transaction"
+			onClose={close}
+			actions={
+				// Not disabled at the ends, which would drop the focus of whoever got there with them.
+				<>
+					<IconButton
+						label="Previous transaction"
+						aria-disabled={!onPrevious}
+						onClick={() => void leaveFor(onPrevious)}
+					>
+						<ChevronUp aria-hidden className="size-4" />
+					</IconButton>
+					<IconButton
+						label="Next transaction"
+						aria-disabled={!onNext}
+						onClick={() => void leaveFor(onNext)}
+					>
+						<ChevronDown aria-hidden className="size-4" />
+					</IconButton>
+				</>
+			}
+		>
+			<div key={id} aria-live="polite" className="animate-appear">
 				<p className="text-lg font-semibold wrap-anywhere">{merchant}</p>
 				<Amount
 					cents={transaction.amountCents}
 					currency={transaction.currency}
 					className="text-2xl"
 				/>
+				<p className="mt-1">
+					<Link
+						to={`/transactions?search=${encodeURIComponent(merchant)}`}
+						onClick={close}
+						className="text-xs font-medium text-accent-ink hover:underline"
+					>
+						All from this merchant
+					</Link>
+				</p>
 				{transaction.pending && (
 					<p className="mt-1">
 						<Badge>Pending</Badge>
@@ -132,7 +210,9 @@ export function TransactionSheet({
 				<Button
 					className="h-auto min-h-9 py-1.5 whitespace-normal"
 					// Saving the same rule again would change nothing.
-					disabled={busy || rule.data?.categoryId === categoryId}
+					disabled={
+						busy || (rule.data?.pattern === merchant && rule.data.categoryId === categoryId)
+					}
 					onClick={() => void saveRule()}
 				>
 					Always categorize {merchant} as {nameOf(categoryId)}

@@ -5,6 +5,7 @@ import { IconButton } from "./ui.tsx";
 
 interface ToastInput {
 	message: string;
+	undo?: () => void;
 	action?: { label: string; run: () => void };
 }
 type ShowToast = (toast: ToastInput) => void;
@@ -37,6 +38,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 		[hold],
 	);
 
+	const actions = [toast?.undo && { label: "Undo", run: toast.undo }, toast?.action].filter(
+		(action) => action !== undefined,
+	);
+
 	return (
 		<ToastContext value={show}>
 			{children}
@@ -50,21 +55,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 						onPointerLeave={release}
 						onFocus={hold}
 						onBlur={release}
-						className="pointer-events-auto flex animate-rise max-w-md items-center gap-2 rounded-lg border border-line-strong bg-surface py-1 pr-1 pl-4 shadow-lg"
+						className="pointer-events-auto flex animate-rise max-w-xl items-center gap-2 rounded-lg border border-line-strong bg-surface py-1 pr-1 pl-4 shadow-lg"
 					>
 						<span className="py-1.5">{toast.message}</span>
-						{toast.action && (
+						{actions.map(({ label, run }) => (
 							<button
+								key={label}
 								type="button"
 								className="rounded px-2 py-1.5 text-left font-medium text-accent-ink hover:bg-hover"
 								onClick={() => {
 									dismiss();
-									toast.action?.run();
+									run();
 								}}
 							>
-								{toast.action.label}
+								{label}
 							</button>
-						)}
+						))}
 						<IconButton label="Dismiss" onClick={dismiss}>
 							<X aria-hidden className="size-4" />
 						</IconButton>
