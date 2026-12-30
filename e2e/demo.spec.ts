@@ -134,3 +134,70 @@ test("an earlier month offers a way back to this one", async ({ page, isMobile }
 	await back.click();
 	await expect(page).not.toHaveURL(/month=/);
 });
+
+test("a filtered list says what it adds up to, like the spending page does", async ({ page }) => {
+	await page.goto("/transactions");
+	const results = page.getByRole("region", { name: "Results" });
+	await expect(results.getByRole("listitem").first()).toBeVisible();
+	await expect(results.getByRole("status")).toHaveCount(0);
+	await page.goto("/spending?category=groceries");
+	const total = page.getByRole("region", { name: "Groceries" }).getByRole("status");
+	await expect(total).toContainText(/\d transactions/);
+	const spent = /\$[\d,.]+/.exec(await total.innerText())?.[0] ?? "";
+	await page.getByRole("link", { name: "Open in Transactions" }).click();
+	await expect(results.getByRole("status")).toContainText(spent);
+	await page.goto("/spending");
+	await expect(
+		page.getByRole("region", { name: "By category" }).getByRole("link", { name: /Groceries/ }),
+	).toContainText(spent);
+});
+
+test("a cash flow month opens its spending", async ({ page, isMobile }) => {
+	await page.goto("/");
+	const panel = page.getByRole("region", { name: "Cash flow" });
+	const chart = panel.getByRole("application");
+	const position = { x: 200, y: 150 };
+	if (isMobile) {
+		await chart.tap({ position });
+		await expect(panel.getByText("Tap again for details")).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+		await chart.tap({ position });
+	} else {
+		await chart.click({ position });
+	}
+	await expect(page).toHaveURL(/\/spending\?month=\d{4}-\d{2}$/);
+});
+
+test("cash flow months open from the keyboard and from the table", async ({ page, isMobile }) => {
+	test.skip(isMobile, "Needs a keyboard.");
+	await page.goto("/");
+	const panel = page.getByRole("region", { name: "Cash flow" });
+	await panel.getByRole("application").focus();
+	await page.keyboard.press("ArrowRight");
+	await expect(panel.getByText("Click for details")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(/\/spending\?month=/);
+
+	await page.goBack();
+	await panel.getByRole("button", { name: "Show cash flow as a table" }).click();
+	await panel.getByRole("link").nth(1).click();
+	await expect(page).toHaveURL(/\/spending\?month=/);
+});
+
+test("the net worth range is remembered", async ({ page }) => {
+	await page.goto("/");
+	await page.getByRole("radio", { name: "Last year" }).check({ force: true });
+	await page.reload();
+	await expect(page.getByRole("radio", { name: "Last year" })).toBeChecked();
+});
+
+test("a category can be left again on a wide screen", async ({ page, isMobile }) => {
+	test.skip(isMobile, "A phone has its own link back.");
+	await page.goto("/spending?month=2026-11&category=dining");
+	await page
+		.getByRole("region", { name: "Dining" })
+		.getByRole("link", { name: "All categories" })
+		.click();
+	await expect(page).toHaveURL(/\/spending\?month=2026-11$/);
+	await expect(page.getByRole("region", { name: "All transactions" })).toBeVisible();
+});

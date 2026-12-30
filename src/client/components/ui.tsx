@@ -39,7 +39,7 @@ export function IconButton({
 			aria-label={label}
 			title={label}
 			className={cx(
-				"inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition enabled:active:scale-[0.92] hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40",
+				"inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition enabled:active:scale-[0.92] hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
 				className,
 			)}
 			{...props}
@@ -94,7 +94,8 @@ export function Segmented<T extends string>({
 				<label
 					key={option.value}
 					title={option.name}
-					className="relative flex h-7 min-w-9 cursor-pointer items-center justify-center rounded px-2 text-xs font-medium text-ink-2 transition-colors hover:text-ink has-checked:bg-thumb has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent"
+					// The taller area for fingers is only felt, not seen.
+					className="relative flex h-7 min-w-9 cursor-pointer items-center justify-center rounded px-2 text-xs font-medium text-ink-2 transition-colors hover:text-ink has-checked:bg-thumb has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2"
 				>
 					<input
 						type="radio"

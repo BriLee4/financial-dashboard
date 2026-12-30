@@ -55,7 +55,7 @@ function MonthBars({
 							<span className="flex w-full max-w-6 flex-1 items-end px-0.5">
 								<span
 									className={cx(
-										"min-h-0.5 w-full rounded-t transition-colors",
+										"min-h-0.5 w-full origin-bottom animate-grow-up rounded-t transition-colors",
 										active ? "bg-accent" : "bg-line-strong group-hover:bg-ink-2",
 									)}
 									style={{ height: `${Math.max(0, (spendingCents / largest) * 100)}%` }}
@@ -270,12 +270,18 @@ export function Component() {
 						className="overflow-clip"
 						actions={
 							category && (
-								<Link
-									to={`/transactions?month=${month}&category=${encodeURIComponent(category)}`}
-									className="text-xs font-medium text-accent-ink hover:underline"
-								>
-									Open in Transactions
-								</Link>
+								<div className="flex gap-4 text-xs font-medium text-accent-ink">
+									{/* A phone has the link above. */}
+									<Link to={href()} preventScrollReset className="hover:underline max-lg:hidden">
+										All categories
+									</Link>
+									<Link
+										to={`/transactions?month=${month}&category=${encodeURIComponent(category)}`}
+										className="relative hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
+									>
+										Open in Transactions
+									</Link>
+								</div>
 							)
 						}
 					>
