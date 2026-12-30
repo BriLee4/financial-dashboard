@@ -246,9 +246,13 @@ const MAX_SYNC_ROUNDS = 20;
 /** A bank can need a minute or two to prepare a new connection's transactions. */
 const SYNC_WAIT_MS = 10_000;
 
-const syncOne = async (connectionId: string): Promise<SyncResult | undefined> => {
+const syncOne = async (connectionId: string): Promise<SyncResult> => {
 	const path = `/connections/${encodeURIComponent(connectionId)}/sync`;
-	return (await request(syncResultDto, path, { method: "POST" })).results[0];
+	const [result] = (await request(syncResultDto, path, { method: "POST" })).results;
+	if (!result) {
+		throw new Error("The sync returned no result.");
+	}
+	return result;
 };
 
 function wait(ms: number): Promise<void> {
@@ -258,30 +262,27 @@ function wait(ms: number): Promise<void> {
 }
 
 /**
- * Repeats a connection's sync until nothing is left to fetch, adding up what changed. An error ends
- * up in the result, next to what arrived before it.
+ * Repeats a connection's sync until nothing is left to fetch, adding up what changed. An error after
+ * the first round ends up in the result, next to what arrived before it.
  */
 async function finishSync(
-	first: SyncResult,
+	connectionId: string,
 	onProgress: (added: number) => void,
 ): Promise<SyncResult> {
-	let total = first;
-	let latest = first;
-	for (let round = 1; round < MAX_SYNC_ROUNDS && latest.status === "partial"; round++) {
+	let latest = await syncOne(connectionId);
+	let total = latest;
+	// Skipped means that the schedule is syncing it right now, which takes seconds.
+	const isUnfinished = () => latest.status === "partial" || latest.status === "skipped";
+	for (let round = 1; round < MAX_SYNC_ROUNDS && isUnfinished(); round++) {
 		onProgress(total.added);
 		if (latest.added + latest.modified + latest.removed === 0) {
 			await wait(SYNC_WAIT_MS);
 		}
-		let next;
 		try {
-			next = await syncOne(first.connectionId);
+			latest = await syncOne(connectionId);
 		} catch (error) {
 			return { ...total, status: "error", error: errorMessage(error) };
 		}
-		if (!next) {
-			break;
-		}
-		latest = next;
 		total = {
 			...latest,
 			added: total.added + latest.added,
@@ -299,16 +300,31 @@ interface SyncInput {
 	onProgress: (connectionId: string, added: number) => void;
 }
 
+/** Each connection gets its own requests, side by side, so a slow bank holds up no other. */
 async function syncToCompletion({ connectionId, onProgress }: SyncInput) {
-	const first =
+	const ids =
 		connectionId === null
-			? (await request(syncResultDto, "/sync", { method: "POST" })).results
-			: [await syncOne(connectionId)].filter((result) => result !== undefined);
-	const results: Array<SyncResult> = [];
-	for (const result of first) {
-		results.push(await finishSync(result, (added) => onProgress(result.connectionId, added)));
+			? (await request(z.array(connectionDto), "/connections")).map(({ id }) => id)
+			: [connectionId];
+	const outcomes = await Promise.allSettled(
+		ids.map((id) => finishSync(id, (added) => onProgress(id, added))),
+	);
+	const failed = outcomes.flatMap((o) => (o.status === "rejected" ? [o.reason as unknown] : []));
+	if (failed.length > 0 && failed.length === ids.length) {
+		throw failed[0];
 	}
-	return results;
+	return outcomes.map((outcome, i): SyncResult =>
+		outcome.status === "fulfilled"
+			? outcome.value
+			: {
+					connectionId: ids[i] ?? "",
+					status: "error",
+					added: 0,
+					modified: 0,
+					removed: 0,
+					error: errorMessage(outcome.reason),
+				},
+	);
 }
 
 export function useSync() {

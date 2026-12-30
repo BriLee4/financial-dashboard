@@ -30,8 +30,11 @@ function syncNote(connection: ConnectionDto, progress: string | null): string | 
 	if (connection.lastError) {
 		return connection.lastError;
 	}
+	if (connection.importing) {
+		return "Still fetching transactions. This carries on by itself, even with the app closed.";
+	}
 	return connection.lastSyncedAt === null
-		? "Transactions can take a few minutes to arrive after connecting. Sync to check again."
+		? "Transactions can take a few minutes to arrive after connecting."
 		: null;
 }
 

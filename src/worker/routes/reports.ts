@@ -1,4 +1,4 @@
-import { and, between, desc, eq, gte, lt, max, ne, or, sql } from "drizzle-orm";
+import { and, between, desc, eq, gte, lt, lte, max, not, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isoMonth, netWorthRange } from "../../shared/contract.ts";
@@ -22,8 +22,8 @@ import {
 	transactionOverrides as overrides,
 	transactions,
 } from "../db/schema.ts";
-import { effectiveCategoryId, isCountable } from "../domain/effective.ts";
-import { netWorthSeries } from "../domain/net-worth.ts";
+import { effectiveCategoryId, isCountable, isKind } from "../domain/effective.ts";
+import { balanceChanges, netWorthSeries } from "../domain/net-worth.ts";
 import { comparisonWindows, monthRange } from "../domain/periods.ts";
 import type { DateRange } from "../domain/periods.ts";
 import { detectRecurring } from "../domain/recurring.ts";
@@ -122,7 +122,9 @@ reportRoutes.get("/net-worth", validate("query", netWorthQuery), async (c) => {
 	const today = todayIn(c.env.APP_TIMEZONE);
 	const start = range === "all" ? "" : addDays(today, -RANGE_DAYS[range]);
 
-	const [changes, [live]] = await db.batch([balanceChanges(db, start, today), balanceTotals(db)]);
+	const [rows, [live]] = await db.batch([balanceHistories(db, start, today), balanceTotals(db)]);
+	const histories = rows.map((row) => row.history.split(",").map(Number));
+	const changes = balanceChanges(histories, start);
 	return c.json<NetWorthDto>(live?.accountCount ? netWorthSeries(changes, live, today) : []);
 });
 
@@ -133,17 +135,16 @@ reportRoutes.get("/recurring", async (c) => {
 			date: transactions.date,
 			merchant: transactions.merchant,
 			amountCents: transactions.amountCents,
-			categoryId: categories.id,
+			categoryId: effectiveCategoryId,
 		})
 		.from(transactions)
 		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
-		.innerJoin(categories, eq(categories.id, effectiveCategoryId))
 		.where(
 			and(
 				isCountable,
-				ne(categories.kind, "transfer"),
+				not(isKind("transfer")),
 				// Money back in a spending category is a refund, not income.
-				or(eq(categories.kind, "income"), lt(transactions.amountCents, 0)),
+				or(isKind("income"), lt(transactions.amountCents, 0)),
 				gte(transactions.date, shiftMonths(today, -14)),
 			),
 		)
@@ -161,12 +162,11 @@ function totalsByMonth(db: Db, ranges: Array<DateRange>) {
 	return db
 		.select({
 			month,
-			incomeCents: sql<number>`sum(iif(${categories.kind} = 'income', ${transactions.amountCents}, 0))`,
-			spendingCents: sql<number>`-sum(iif(${categories.kind} = 'expense', ${transactions.amountCents}, 0))`,
+			incomeCents: sql<number>`sum(iif(${isKind("income")}, ${transactions.amountCents}, 0))`,
+			spendingCents: sql<number>`-sum(iif(${isKind("expense")}, ${transactions.amountCents}, 0))`,
 		})
 		.from(transactions)
 		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
-		.innerJoin(categories, eq(categories.id, effectiveCategoryId))
 		.where(and(isCountable, or(...ranges.map(inRange))))
 		.groupBy(month);
 }
@@ -189,30 +189,28 @@ function balanceTotals(db: Db) {
 }
 
 /**
- * Daily movement of the totals before `today`. Snapshots older than `start` collapse into it as
- * opening balances. Working with each account's change since its own last snapshot carries balances
- * across gaps without loading a row per account per day.
+ * Each USD account's balances before `today`, starting with the last one up to `start`. Packed into
+ * one row per account and totalled in balanceChanges, because D1 bills by rows read and the window
+ * function that totals them in SQL reads each snapshot seven times.
  */
-function balanceChanges(db: Db, start: string, today: string) {
-	const balance = snapshots.balanceCents;
-	const last = sql`lag(${balance}) OVER (PARTITION BY ${snapshots.accountId} ORDER BY ${snapshots.date})`;
-	const moves = db
-		.select({
-			date: sql<string>`max(${snapshots.date}, ${start})`.as("move_date"),
-			assets: sql<number>`max(${balance}, 0) - coalesce(max(${last}, 0), 0)`.as("assets"),
-			liabilities: sql<number>`min(${balance}, 0) - coalesce(min(${last}, 0), 0)`.as("liabilities"),
-		})
+function balanceHistories(db: Db, start: string, today: string) {
+	const opening = db
+		.select({ date: max(snapshots.date) })
 		.from(snapshots)
-		.innerJoin(accounts, eq(accounts.id, snapshots.accountId))
-		.where(and(eq(accounts.currency, "USD"), lt(snapshots.date, today)))
-		.as("moves");
+		.where(and(eq(snapshots.accountId, accounts.id), lte(snapshots.date, start)));
+	const day = sql`(unixepoch(${snapshots.date}) / 86400)`;
 	return db
 		.select({
-			date: moves.date,
-			assetsCents: sql<number>`sum(${moves.assets})`.as("assets_cents"),
-			liabilitiesCents: sql<number>`sum(${moves.liabilities})`.as("liabilities_cents"),
+			history: sql<string>`group_concat(${day} || ',' || ${snapshots.balanceCents})`,
 		})
-		.from(moves)
-		.groupBy(sql`${moves.date}`)
-		.orderBy(sql`${moves.date}`);
+		.from(accounts)
+		.innerJoin(snapshots, eq(snapshots.accountId, accounts.id))
+		.where(
+			and(
+				eq(accounts.currency, "USD"),
+				gte(snapshots.date, sql`coalesce(${opening}, ${start})`),
+				lt(snapshots.date, today),
+			),
+		)
+		.groupBy(accounts.id);
 }

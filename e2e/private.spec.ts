@@ -103,6 +103,7 @@ test.describe("syncing", () => {
 		page,
 	}) => {
 		const firstBank = new Gate();
+		const rounds = { c1: 0, c2: 0 };
 		let accountRequests = 0;
 		await openPrivate(page, "/accounts", async ({ path }): Promise<ApiReply | undefined> => {
 			switch (path) {
@@ -111,15 +112,20 @@ test.describe("syncing", () => {
 				case "/accounts":
 					accountRequests++;
 					return { json: [] };
-				case "/sync":
-					return {
-						json: { results: [syncResult("c1", "partial", 800), syncResult("c2", "partial", 700)] },
-					};
 				case "/connections/c1/sync":
+					if (rounds.c1++ === 0) {
+						return { json: { results: [syncResult("c1", "partial", 800)] } };
+					}
 					await firstBank.opened;
 					return "offline";
 				case "/connections/c2/sync":
-					return { json: { results: [syncResult("c2", "ok", 5)] } };
+					return {
+						json: {
+							results: [
+								rounds.c2++ === 0 ? syncResult("c2", "partial", 700) : syncResult("c2", "ok", 5),
+							],
+						},
+					};
 				default:
 					return undefined;
 			}
@@ -158,7 +164,7 @@ test.describe("syncing", () => {
 				case "/connections/c2/sync":
 					// Nothing yet, so the app waits before asking again.
 					return { json: { results: [syncResult("c2", "partial")] } };
-				case "/sync":
+				case "/connections/c1/sync":
 					await all.opened;
 					return { json: { results: [syncResult("c1", "ok", 1)] } };
 				default:
@@ -173,6 +179,55 @@ test.describe("syncing", () => {
 		await expect(page.getByText("Added 1 transaction.")).toBeVisible();
 		await expect(bank).toContainText("Waiting for the bank");
 		await expect(bank.getByRole("button", { name: "Sync now" })).toBeDisabled();
+	});
+
+	test("a slow bank doesn't hold up the others", async ({ page }) => {
+		const slow = new Gate();
+		const finished: Array<string> = [];
+		await openPrivate(page, "/accounts", async ({ path }): Promise<ApiReply | undefined> => {
+			switch (path) {
+				case "/connections":
+					return { json: [FIRST, SECOND] };
+				case "/connections/c1/sync":
+					await slow.opened;
+					return { json: { results: [syncResult("c1", "ok", 1)] } };
+				case "/connections/c2/sync":
+					finished.push("c2");
+					return { json: { results: [syncResult("c2", "ok", 2)] } };
+				default:
+					return undefined;
+			}
+		});
+		await page.getByRole("button", { name: "Sync all" }).click();
+		await expect.poll(() => finished).toEqual(["c2"]);
+		slow.open();
+		await expect(page.getByText("Added 3 transactions.")).toBeVisible();
+	});
+
+	test("waits for a sync the schedule already started", async ({ page }) => {
+		await page.clock.install();
+		const statuses = ["skipped", "partial", "ok"] as const;
+		let round = 0;
+		await openPrivate(page, "/accounts", ({ path }) => {
+			if (path === "/connections/c1/sync") {
+				const status = statuses[round++] ?? "ok";
+				return { json: { results: [syncResult("c1", status, status === "skipped" ? 0 : 200)] } };
+			}
+			return path === "/connections" ? { json: [FIRST] } : undefined;
+		});
+		await page.getByRole("button", { name: "Sync all" }).click();
+		await expect(page.getByRole("region", { name: "First Bank" })).toContainText("Waiting");
+		await page.clock.runFor(10_000);
+		await expect(page.getByText("Added 400 transactions.")).toBeVisible();
+	});
+
+	test("says that an import carries on by itself", async ({ page }) => {
+		await openPrivate(page, "/accounts", ({ path }) =>
+			path === "/connections" ? { json: [{ ...FIRST, importing: true }] } : undefined,
+		);
+		await expect(page.getByRole("region", { name: "First Bank" })).toContainText(
+			"Still fetching transactions. This carries on by itself",
+		);
 	});
 });
 

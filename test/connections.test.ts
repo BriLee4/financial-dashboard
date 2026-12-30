@@ -14,6 +14,8 @@ import { createDb } from "../src/worker/db/client.ts";
 import { connections, transactions } from "../src/worker/db/schema.ts";
 import { decryptToken } from "../src/worker/security/crypto.ts";
 import { app } from "../src/worker/app.ts";
+import worker from "../src/worker/index.ts";
+import { createSyncContext, syncAll } from "../src/worker/sync/sync.ts";
 import {
 	accessToken,
 	ENCRYPTION_KEY,
@@ -82,6 +84,10 @@ async function connect(input: object = {}): Promise<ConnectionDto> {
 	return connection;
 }
 
+async function syncWith(encryptionKey: string) {
+	return syncAll(createSyncContext({ ...privateEnv, TOKEN_ENCRYPTION_KEY: encryptionKey }));
+}
+
 async function errorCode(response: Response): Promise<string> {
 	return errorDto.parse(await response.json()).error.code;
 }
@@ -90,6 +96,11 @@ async function listTransactions() {
 	const response = await signedIn("GET", "/api/transactions");
 	return transactionsPageDto.parse(await response.json()).items;
 }
+
+const isImporting = async () => {
+	const list = await signedIn("GET", "/api/connections");
+	return connectionDto.array().parse(await list.json())[0]?.importing;
+};
 
 let logged: MockInstance<typeof console.error>;
 
@@ -105,6 +116,7 @@ describe("connecting a bank", () => {
 	it("stores the token encrypted, without syncing yet", async () => {
 		const calls = mockPlaid();
 		const connection = connectionDto.parse(await (await exchange()).json());
+		expect(connection.importing).toBe(false);
 		expect(calls.map((call) => call.path)).toEqual(["/item/public_token/exchange"]);
 		expect(connection).toMatchObject({
 			provider: "plaid",
@@ -133,9 +145,9 @@ describe("connecting a bank", () => {
 
 	it("recovers when the first sync fails", async () => {
 		mockPlaid("/accounts/get");
-		await connect();
+		const { id } = await connect();
 		mockPlaid();
-		const response = await signedIn("POST", "/api/sync");
+		const response = await signedIn("POST", `/api/connections/${id}/sync`);
 		expect(syncResultDto.parse(await response.json()).results).toMatchObject([
 			{ status: "ok", added: 1 },
 		]);
@@ -191,6 +203,34 @@ describe("connecting a bank", () => {
 });
 
 describe("managing connections", () => {
+	it("says when a connection is still importing", async () => {
+		mockNetwork(({ path }) => ({
+			body: Object.entries({
+				...RESPONSES,
+				"/transactions/sync": { ...RESPONSES["/transactions/sync"], has_more: true },
+			}).find(([known]) => known === path)?.[1],
+		}));
+		await connect();
+		expect(await isImporting()).toBe(true);
+		await db.update(connections).set({ cursor: "c1" });
+		expect(await isImporting()).toBe(false);
+	});
+
+	it("is synced by the schedule, one bank per run", async () => {
+		let items = 0;
+		const calls = mockNetwork(({ path }) => ({
+			body:
+				path === "/item/public_token/exchange"
+					? { access_token: `${BANK_TOKEN}-${++items}`, item_id: `item-${items}` }
+					: Object.entries(RESPONSES).find(([known]) => known === path)?.[1],
+		}));
+		await exchange();
+		await exchange({ allowDuplicate: true });
+		calls.length = 0;
+		await worker.scheduled({ cron: "", scheduledTime: 0, noRetry() {} }, privateEnv);
+		expect(calls.map(({ path }) => path)).toEqual(["/accounts/get", "/transactions/sync"]);
+	});
+
 	it("syncs one, and reports a login that needs repair", async () => {
 		mockPlaid();
 		const { id } = await connect();
@@ -265,7 +305,7 @@ describe("private mode, end to end", () => {
 			await signedIn("GET", "/api/accounts"),
 			await signedIn("GET", "/api/meta"),
 			await signedIn("GET", "/api/transactions"),
-			await signedIn("POST", "/api/sync"),
+			await signedIn("POST", `/api/connections/${id}/sync`),
 			await signedIn("POST", "/api/connections/exchange", EXCHANGE),
 			await signedIn("POST", "/api/connections/link-token", { connectionId: id }),
 		];
@@ -284,9 +324,18 @@ describe("private mode, end to end", () => {
 		}
 	});
 
-	it("saves an edit to a transaction, which survives the next sync", async () => {
+	it("moves saved credentials to a new encryption key", async () => {
 		mockPlaid();
 		await connect();
+		const newKey = btoa("n".repeat(32));
+		expect(await syncWith(newKey)).toMatchObject([{ status: "error" }]);
+		expect(await syncWith(`${newKey},${ENCRYPTION_KEY}`)).toMatchObject([{ status: "ok" }]);
+		expect(await syncWith(newKey)).toMatchObject([{ status: "ok" }]);
+	});
+
+	it("saves an edit to a transaction, which survives the next sync", async () => {
+		mockPlaid();
+		const connection = await connect();
 		const id = (await listTransactions())[0]?.id;
 		const patch = { categoryId: "dining", note: "Lunch", excluded: true };
 		const response = await signedIn("PATCH", `/api/transactions/${id}`, patch);
@@ -294,7 +343,7 @@ describe("private mode, end to end", () => {
 		expect(transactionDto.parse(await response.json())).toMatchObject(patch);
 
 		await db.update(connections).set({ cursor: null });
-		await signedIn("POST", "/api/sync");
+		await signedIn("POST", `/api/connections/${connection.id}/sync`);
 		expect(await listTransactions()).toMatchObject([{ id, ...patch, categorySource: "override" }]);
 	});
 
@@ -332,5 +381,18 @@ describe("demo mode", () => {
 		expect(response.status).toBe(403);
 		expect(await errorCode(response)).toBe("demo_read_only");
 		expect(await db.select().from(connections)).toEqual([]);
+	});
+});
+
+// Last, because it leaves the demo sure that it has checked this database today.
+describe("a private app given the demo's database", () => {
+	it("refuses to put a bank in it, where the demo would serve it", async () => {
+		await app.request("https://demo.example.com/api/meta", {}, env);
+		const calls = mockPlaid();
+		expect((await signedIn("POST", "/api/connections/link-token", {})).status).toBe(403);
+		expect((await exchange()).status).toBe(403);
+		expect(calls).toEqual([]);
+		const response = await app.request("https://demo.example.com/api/connections", {}, env);
+		expect(await response.text()).not.toContain("First Bank");
 	});
 });

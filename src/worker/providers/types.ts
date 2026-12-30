@@ -41,6 +41,8 @@ export interface TransactionPage {
 	/** Null when there is no position to resume from yet. */
 	nextCursor: string | null;
 	hasMore: boolean;
+	/** True while a new connection has only its recent transactions, and older ones are to come. */
+	historyPending: boolean;
 }
 
 /**

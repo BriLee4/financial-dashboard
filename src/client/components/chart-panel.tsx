@@ -47,7 +47,7 @@ export function DataTable({
 }: {
 	caption: string;
 	columns: Array<string>;
-	rows: Array<{ key: string; cells: Array<string> }>;
+	rows: Array<{ key: string; cells: Array<ReactNode> }>;
 	className: string;
 }) {
 	return (

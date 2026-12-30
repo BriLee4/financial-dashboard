@@ -271,6 +271,7 @@ export function createPlaidProvider(config: PlaidConfig): BankProvider {
 				removedExternalIds: page.removed.map((removed) => removed.transaction_id),
 				nextCursor: page.next_cursor || null,
 				hasMore: page.has_more,
+				historyPending: page.transactions_update_status === "INITIAL_UPDATE_COMPLETE",
 			};
 		},
 

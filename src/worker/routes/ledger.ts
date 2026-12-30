@@ -29,7 +29,7 @@ import {
 	transactionOverrides as overrides,
 	transactions,
 } from "../db/schema.ts";
-import { effectiveCategoryId, isExcluded } from "../domain/effective.ts";
+import { effectiveCategoryId, isCountable, isExcluded, isKind } from "../domain/effective.ts";
 import { monthRange } from "../domain/periods.ts";
 import { applyAllRulesStatement } from "../domain/rules.ts";
 import type { HonoEnv } from "../env.ts";
@@ -73,26 +73,32 @@ ledgerRoutes.get("/transactions", validate("query", transactionsQuery), async (c
 	const { cursor, limit, accountId, categoryId, month, search } = c.req.valid("query");
 	const range = month && monthRange(month);
 
-	const rows = await selectTransactions(createDb(c.env.DB))
-		.where(
-			and(
-				cursor === undefined ? undefined : isAfterCursor(cursor),
-				accountId ? eq(transactions.accountId, accountId) : undefined,
-				categoryId ? eq(effectiveCategoryId, categoryId) : undefined,
-				range ? between(transactions.date, range.from, range.to) : undefined,
-				search
-					? or(contains(transactions.merchant, search), contains(transactions.description, search))
-					: undefined,
-			),
-		)
+	const db = createDb(c.env.DB);
+
+	const matches = and(
+		accountId ? eq(transactions.accountId, accountId) : undefined,
+		categoryId ? eq(effectiveCategoryId, categoryId) : undefined,
+		range ? between(transactions.date, range.from, range.to) : undefined,
+		search
+			? or(contains(transactions.merchant, search), contains(transactions.description, search))
+			: undefined,
+	);
+	const page = selectTransactions(db)
+		.where(and(cursor === undefined ? undefined : isAfterCursor(cursor), matches))
 		.orderBy(desc(transactions.date), desc(transactions.id))
 		.limit(limit + 1);
+	// Without a filter, this would read the whole history to say something nobody asked.
+	const [rows, [totals]] =
+		matches && cursor === undefined
+			? await db.batch([page, selectTotals(db).where(matches)])
+			: [await page, []];
 
 	const items = rows.slice(0, limit);
 	const last = items.at(-1);
 	return c.json<TransactionsPageDto>({
 		items,
 		nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
+		totals,
 	});
 });
 
@@ -245,6 +251,21 @@ function selectTransactions(db: Db) {
 				ELSE 'provider' END`,
 			note: overrides.note,
 			excluded: isExcluded,
+		})
+		.from(transactions)
+		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
+		.$dynamic();
+}
+
+const sumOf = (kind: CategoryDto["kind"]) =>
+	sql`coalesce(sum(iif(${isCountable} AND ${isKind(kind)}, ${transactions.amountCents}, 0)), 0)`;
+
+function selectTotals(db: Db) {
+	return db
+		.select({
+			count: sql<number>`count(*)`,
+			incomeCents: sql<number>`${sumOf("income")}`,
+			spendingCents: sql<number>`-${sumOf("expense")}`,
 		})
 		.from(transactions)
 		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
