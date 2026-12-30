@@ -77,6 +77,17 @@ describe("GET /api/meta", () => {
 describe("GET /api/summary", () => {
 	beforeEach(() => seedAccount("checking"));
 
+	it("reads a transaction at most twice", async () => {
+		await seedTransactions(
+			Array.from({ length: 30 }, () => ({ date: "2026-03-01", amount: -100 })),
+		);
+		const batch = vi.spyOn(env.DB, "batch");
+		await get("/api/summary", summaryDto);
+		const results = await batch.mock.results[0]?.value;
+		batch.mockRestore();
+		expect(results?.[0]?.meta.rows_read).toBeLessThan(30 * 2 + 5);
+	});
+
 	it("counts income and spending net of refunds, and nothing else", async () => {
 		await seedTransactions([
 			{ date: "2026-03-01", amount: 500_000, provider: "income" },

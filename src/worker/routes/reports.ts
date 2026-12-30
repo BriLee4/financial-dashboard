@@ -1,4 +1,4 @@
-import { and, between, desc, eq, gte, lt, lte, max, ne, or, sql } from "drizzle-orm";
+import { and, between, desc, eq, gte, lt, lte, max, not, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isoMonth, netWorthRange } from "../../shared/contract.ts";
@@ -22,7 +22,7 @@ import {
 	transactionOverrides as overrides,
 	transactions,
 } from "../db/schema.ts";
-import { effectiveCategoryId, isCountable } from "../domain/effective.ts";
+import { effectiveCategoryId, isCountable, isKind } from "../domain/effective.ts";
 import { balanceChanges, netWorthSeries } from "../domain/net-worth.ts";
 import { comparisonWindows, monthRange } from "../domain/periods.ts";
 import type { DateRange } from "../domain/periods.ts";
@@ -135,17 +135,16 @@ reportRoutes.get("/recurring", async (c) => {
 			date: transactions.date,
 			merchant: transactions.merchant,
 			amountCents: transactions.amountCents,
-			categoryId: categories.id,
+			categoryId: effectiveCategoryId,
 		})
 		.from(transactions)
 		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
-		.innerJoin(categories, eq(categories.id, effectiveCategoryId))
 		.where(
 			and(
 				isCountable,
-				ne(categories.kind, "transfer"),
+				not(isKind("transfer")),
 				// Money back in a spending category is a refund, not income.
-				or(eq(categories.kind, "income"), lt(transactions.amountCents, 0)),
+				or(isKind("income"), lt(transactions.amountCents, 0)),
 				gte(transactions.date, shiftMonths(today, -14)),
 			),
 		)
@@ -163,12 +162,11 @@ function totalsByMonth(db: Db, ranges: Array<DateRange>) {
 	return db
 		.select({
 			month,
-			incomeCents: sql<number>`sum(iif(${categories.kind} = 'income', ${transactions.amountCents}, 0))`,
-			spendingCents: sql<number>`-sum(iif(${categories.kind} = 'expense', ${transactions.amountCents}, 0))`,
+			incomeCents: sql<number>`sum(iif(${isKind("income")}, ${transactions.amountCents}, 0))`,
+			spendingCents: sql<number>`-sum(iif(${isKind("expense")}, ${transactions.amountCents}, 0))`,
 		})
 		.from(transactions)
 		.leftJoin(overrides, eq(overrides.transactionId, transactions.id))
-		.innerJoin(categories, eq(categories.id, effectiveCategoryId))
 		.where(and(isCountable, or(...ranges.map(inRange))))
 		.groupBy(month);
 }
