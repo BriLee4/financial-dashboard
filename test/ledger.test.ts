@@ -32,6 +32,10 @@ async function listIds(query = ""): Promise<Array<string>> {
 	return page.items.map((item) => item.id);
 }
 
+async function totalsOf(query: string) {
+	return (await get(`/api/transactions?${query}`, transactionsPageDto)).totals;
+}
+
 async function patch(body: unknown) {
 	const res = await write("PATCH", "/api/transactions/t", body);
 	expect(res.status).toBe(200);
@@ -166,8 +170,6 @@ describe("GET /api/transactions", () => {
 			{ id: "move", date: "2026-03-07", amount: -7000, provider: "transfer" },
 			{ id: "earlier", date: "2026-02-07", amount: -20, provider: "dining" },
 		]);
-		const totalsOf = async (query: string) =>
-			(await get(`/api/transactions?${query}`, transactionsPageDto)).totals;
 		expect(await totalsOf("month=2026-03&limit=1")).toEqual({
 			count: 7,
 			incomeCents: 9000,

@@ -257,9 +257,10 @@ function selectTransactions(db: Db) {
 		.$dynamic();
 }
 
+const sumOf = (kind: CategoryDto["kind"]) =>
+	sql`coalesce(sum(iif(${isCountable} AND ${categories.kind} = ${kind}, ${transactions.amountCents}, 0)), 0)`;
+
 function selectTotals(db: Db) {
-	const sumOf = (kind: CategoryDto["kind"]) =>
-		sql`coalesce(sum(iif(${isCountable} AND ${categories.kind} = ${kind}, ${transactions.amountCents}, 0)), 0)`;
 	return db
 		.select({
 			count: sql<number>`count(*)`,
