@@ -15,6 +15,7 @@ import { connections, transactions } from "../src/worker/db/schema.ts";
 import { decryptToken } from "../src/worker/security/crypto.ts";
 import { app } from "../src/worker/app.ts";
 import worker from "../src/worker/index.ts";
+import { createSyncContext, syncAll } from "../src/worker/sync/sync.ts";
 import {
 	accessToken,
 	ENCRYPTION_KEY,
@@ -81,6 +82,10 @@ async function connect(input: object = {}): Promise<ConnectionDto> {
 	const connection = connectionDto.parse(await response.json());
 	await signedIn("POST", `/api/connections/${connection.id}/sync`);
 	return connection;
+}
+
+async function syncWith(encryptionKey: string) {
+	return syncAll(createSyncContext({ ...privateEnv, TOKEN_ENCRYPTION_KEY: encryptionKey }));
 }
 
 async function errorCode(response: Response): Promise<string> {
@@ -319,6 +324,15 @@ describe("private mode, end to end", () => {
 		}
 	});
 
+	it("moves saved credentials to a new encryption key", async () => {
+		mockPlaid();
+		await connect();
+		const newKey = btoa("n".repeat(32));
+		expect(await syncWith(newKey)).toMatchObject([{ status: "error" }]);
+		expect(await syncWith(`${newKey},${ENCRYPTION_KEY}`)).toMatchObject([{ status: "ok" }]);
+		expect(await syncWith(newKey)).toMatchObject([{ status: "ok" }]);
+	});
+
 	it("saves an edit to a transaction, which survives the next sync", async () => {
 		mockPlaid();
 		const connection = await connect();
@@ -367,5 +381,18 @@ describe("demo mode", () => {
 		expect(response.status).toBe(403);
 		expect(await errorCode(response)).toBe("demo_read_only");
 		expect(await db.select().from(connections)).toEqual([]);
+	});
+});
+
+// Last, because it leaves the demo sure that it has checked this database today.
+describe("a private app given the demo's database", () => {
+	it("refuses to put a bank in it, where the demo would serve it", async () => {
+		await app.request("https://demo.example.com/api/meta", {}, env);
+		const calls = mockPlaid();
+		expect((await signedIn("POST", "/api/connections/link-token", {})).status).toBe(403);
+		expect((await exchange()).status).toBe(403);
+		expect(calls).toEqual([]);
+		const response = await app.request("https://demo.example.com/api/connections", {}, env);
+		expect(await response.text()).not.toContain("First Bank");
 	});
 });

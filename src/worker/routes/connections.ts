@@ -45,9 +45,28 @@ async function findConnection(env: AppEnv, id: string) {
 	return connection;
 }
 
+/**
+ * The demo fills any empty database it is given. A bank added to that same database would be public
+ * until the demo next checks it.
+ */
+async function refuseDemoDatabase(env: AppEnv) {
+	const [demo] = await createDb(env.DB)
+		.select({ id: connections.id })
+		.from(connections)
+		.where(eq(connections.provider, "fake"))
+		.limit(1);
+	if (demo) {
+		throw new ApiError(
+			"forbidden",
+			"This database holds the demo's data. Give the private app its own before connecting a bank.",
+		);
+	}
+}
+
 async function createLinkToken(env: AppEnv, input: z.output<typeof linkTokenInput>) {
 	const provider = getProvider(env, "plaid");
 	if (!input.connectionId) {
+		await refuseDemoDatabase(env);
 		return provider.createLinkToken({ kind: input.kind });
 	}
 	const connection = await findConnection(env, input.connectionId);
@@ -60,6 +79,7 @@ async function createLinkToken(env: AppEnv, input: z.output<typeof linkTokenInpu
 /** Stores a new connection's token, encrypted, and returns the connection's ID. */
 async function saveConnection(env: AppEnv, input: z.output<typeof exchangeInput>): Promise<string> {
 	const db = createDb(env.DB);
+	await refuseDemoDatabase(env);
 	if (input.institutionId && !input.allowDuplicate) {
 		const [duplicate] = await db
 			.select({ id: connections.id })
