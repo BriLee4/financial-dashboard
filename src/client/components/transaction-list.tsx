@@ -80,7 +80,7 @@ export function TransactionRow({
 	};
 
 	return (
-		<li className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-hover @xl:grid-cols-[minmax(0,1fr)_10.5rem_7rem]">
+		<li className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 transition-colors hover:bg-hover @xl:grid-cols-[minmax(0,1fr)_10.5rem_7rem]">
 			<div className="min-w-0">
 				<div className="flex min-w-0 items-center gap-2">
 					<button
@@ -210,7 +210,8 @@ export function TransactionList({
 							) : (
 								groupByDay(flatten(data)).map((day) => (
 									<section key={day.date}>
-										<h3 className="border-y border-line bg-page px-4 py-1 text-xs font-medium text-ink-2">
+										{/* Stays in view while its transactions scroll past, below the phone header. */}
+										<h3 className="sticky top-12 z-[2] border-y border-line bg-page lg:top-0 px-4 py-1 text-xs font-medium text-ink-2">
 											{formatDayHeading(day.date, today)}
 										</h3>
 										<ul className="divide-y divide-line">{day.items.map(renderRow)}</ul>

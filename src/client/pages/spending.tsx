@@ -55,7 +55,7 @@ function MonthBars({
 							<span className="flex w-full max-w-6 flex-1 items-end px-0.5">
 								<span
 									className={cx(
-										"min-h-0.5 w-full rounded-t",
+										"min-h-0.5 w-full rounded-t transition-colors",
 										active ? "bg-accent" : "bg-line-strong group-hover:bg-ink-2",
 									)}
 									style={{ height: `${Math.max(0, (spendingCents / largest) * 100)}%` }}
@@ -217,6 +217,16 @@ export function Component() {
 		<div className="flex flex-col gap-4">
 			<PageHeader title="Spending">
 				<div className="flex items-center gap-1">
+					{month !== thisMonth && (
+						// A phone has no room for it, and the bars below do the same.
+						<Button
+							variant="ghost"
+							className="max-sm:hidden"
+							onClick={() => selectMonth(thisMonth)}
+						>
+							This month
+						</Button>
+					)}
 					<IconButton label="Previous month" onClick={() => selectMonth(addMonths(month, -1))}>
 						<ChevronLeft aria-hidden className="size-4" />
 					</IconButton>
@@ -256,7 +266,8 @@ export function Component() {
 						flush
 						title={category ? nameOf(category) : "All transactions"}
 						description={formatDate(month, "monthLong")}
-						className="overflow-hidden"
+						// Not overflow-hidden, which would stop the day headings from sticking.
+						className="overflow-clip"
 						actions={
 							category && (
 								<Link

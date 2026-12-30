@@ -27,6 +27,21 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 		latestOnChange.current = onChange;
 	}, [onChange]);
 
+	const field = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		const focusOnSlash = (event: KeyboardEvent) => {
+			const typing = document.activeElement?.closest(
+				"input:not([type=radio]), textarea, select, dialog",
+			);
+			if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !typing) {
+				event.preventDefault();
+				field.current?.focus();
+			}
+		};
+		window.addEventListener("keydown", focusOnSlash);
+		return () => window.removeEventListener("keydown", focusOnSlash);
+	}, []);
+
 	if (value !== seen) {
 		setSeen(value);
 		if (value !== text.trim()) {
@@ -41,7 +56,9 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 				className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-2"
 			/>
 			<input
+				ref={field}
 				type="search"
+				aria-keyshortcuts="/"
 				aria-label="Search transactions"
 				placeholder="Search"
 				maxLength={100}
@@ -52,8 +69,16 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 					clearTimeout(timer.current);
 					timer.current = setTimeout(() => latestOnChange.current(next.trim()), SEARCH_DELAY_MS);
 				}}
-				className="h-9 w-full rounded-md border border-line-strong bg-surface pr-3 pl-9 placeholder:text-ink-2"
+				className="peer h-9 w-full rounded-md border border-line-strong bg-surface pr-3 pl-9 placeholder:text-ink-2"
 			/>
+			{text === "" && (
+				<kbd
+					aria-hidden
+					className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border border-line px-1.5 font-sans text-xs text-ink-2 peer-focus:hidden lg:pointer-fine:block"
+				>
+					/
+				</kbd>
+			)}
 		</div>
 	);
 }
@@ -152,7 +177,8 @@ export function Component() {
 			</div>
 			<section
 				aria-labelledby="results-heading"
-				className="overflow-hidden rounded-lg border border-line bg-surface [&_section:first-child>h3]:border-t-0"
+				// Not overflow-hidden, which would stop the day headings from sticking.
+				className="overflow-clip rounded-lg border border-line bg-surface [&_section:first-child>h3]:border-t-0"
 			>
 				<h2 id="results-heading" className="sr-only">
 					Results

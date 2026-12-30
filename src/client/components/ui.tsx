@@ -14,7 +14,7 @@ const BUTTON_VARIANTS = {
 
 export function buttonClass(variant: keyof typeof BUTTON_VARIANTS = "secondary") {
 	return cx(
-		"inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+		"inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50",
 		BUTTON_VARIANTS[variant],
 	);
 }
@@ -39,7 +39,7 @@ export function IconButton({
 			aria-label={label}
 			title={label}
 			className={cx(
-				"inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40",
+				"inline-flex size-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition enabled:active:scale-[0.92] hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40",
 				className,
 			)}
 			{...props}
@@ -94,7 +94,7 @@ export function Segmented<T extends string>({
 				<label
 					key={option.value}
 					title={option.name}
-					className="relative flex h-7 min-w-9 cursor-pointer items-center justify-center rounded px-2 text-xs font-medium text-ink-2 hover:text-ink has-checked:bg-thumb has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent"
+					className="relative flex h-7 min-w-9 cursor-pointer items-center justify-center rounded px-2 text-xs font-medium text-ink-2 transition-colors hover:text-ink has-checked:bg-thumb has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent"
 				>
 					<input
 						type="radio"
@@ -301,7 +301,10 @@ export function QueryView<T>({
 	return (
 		<div
 			aria-busy={query.isPlaceholderData}
-			className={cx("relative transition-opacity", query.isPlaceholderData && "opacity-50")}
+			className={cx(
+				"relative animate-appear transition-opacity",
+				query.isPlaceholderData && "opacity-50",
+			)}
 		>
 			<RefreshError query={query} />
 			{content}
