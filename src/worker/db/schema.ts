@@ -27,6 +27,8 @@ export const connections = sqliteTable("connections", {
 	/** Held while a sync runs so overlapping syncs skip instead of racing. */
 	syncLockedUntil: text("sync_locked_until"),
 	lastSyncedAt: text("last_synced_at"),
+	/** When the schedule should sync this again. Null means as soon as possible, before any other. */
+	nextSyncAt: text("next_sync_at"),
 	lastError: text("last_error"),
 	createdAt: text("created_at").notNull(),
 });

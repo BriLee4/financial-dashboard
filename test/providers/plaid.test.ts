@@ -213,6 +213,15 @@ describe("transactions", () => {
 		expect(calls[0]?.body).not.toHaveProperty("cursor");
 	});
 
+	it.each([
+		["INITIAL_UPDATE_COMPLETE", true],
+		["HISTORICAL_UPDATE_COMPLETE", false],
+		["TRANSACTIONS_UPDATE_STATUS_UNKNOWN", false],
+	])("with status %s, history is pending: %s", async (status, historyPending) => {
+		mockNetwork(() => ({ body: { ...emptyPage, transactions_update_status: status } }));
+		expect(await provider.syncTransactions(TOKEN, "c0")).toMatchObject({ historyPending });
+	});
+
 	it("says when transactions aren't ready", async () => {
 		mockNetwork(() => ({
 			body: { ...emptyPage, next_cursor: "", transactions_update_status: "NOT_READY" },

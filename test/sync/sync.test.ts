@@ -18,7 +18,7 @@ import type {
 	ProviderTransaction,
 	TransactionPage,
 } from "../../src/worker/providers/types.ts";
-import { syncAll, syncConnection } from "../../src/worker/sync/sync.ts";
+import { syncAll, syncConnection, syncNext } from "../../src/worker/sync/sync.ts";
 import type { SyncContext } from "../../src/worker/sync/sync.ts";
 
 const db = createDb(env.DB);
@@ -44,7 +44,15 @@ function transaction(externalId: string, values: Partial<ProviderTransaction> = 
 }
 
 function page(nextCursor: string | null, values: Partial<TransactionPage> = {}): TransactionPage {
-	return { added: [], modified: [], removedExternalIds: [], nextCursor, hasMore: false, ...values };
+	return {
+		added: [],
+		modified: [],
+		removedExternalIds: [],
+		nextCursor,
+		hasMore: false,
+		historyPending: false,
+		...values,
+	};
 }
 
 /** A provider that answers each cursor from a script. A list gives successive answers. */
@@ -601,5 +609,103 @@ describe("syncAll", () => {
 		});
 		await syncAll(context(provider));
 		expect(cursors.length + 12).toBeLessThanOrEqual(45);
+	});
+});
+
+const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+/** Minutes from NOW until the schedule picks the bank again, or null for as soon as possible. */
+const nextIn = async (id = "bank") => {
+	const { nextSyncAt } = await connection(id);
+	return nextSyncAt === null ? null : (Date.parse(nextSyncAt) - NOW.getTime()) / 60_000;
+};
+
+describe("syncNext", () => {
+	const NEW = { createdAt: at(-5).toISOString() };
+
+	it("does nothing until a bank is due, then syncs it four times a day", async () => {
+		await addConnection();
+		const { provider, cursors } = scripted({ start: page("c1"), c1: page("c1") });
+		expect(await syncNext(context(provider))).toMatchObject({ status: "ok" });
+		expect(await syncNext(context(provider, at(359)))).toBeNull();
+		expect(await syncNext(context(provider, at(360)))).toMatchObject({ status: "ok" });
+		expect(cursors).toHaveLength(2);
+	});
+
+	it("finishes one import before starting another, one page per run", async () => {
+		await addConnection("a", { createdAt: "2026-01-01T00:00:00.000Z" });
+		await addConnection("b", { createdAt: "2026-01-02T00:00:00.000Z" });
+		const { provider } = scripted({});
+		provider.syncTransactions = async (token, cursor) =>
+			cursor === null
+				? page("c1", {
+						added: [transaction(`${token}1`, { accountExternalId: `${token}-checking` })],
+						hasMore: true,
+					})
+				: page("c2");
+		const synced = [];
+		for (let run = 0; run < 5; run++) {
+			const result = await syncNext(context(provider, at(run * 2)));
+			synced.push(result && [result.connectionId, result.status]);
+		}
+		expect(synced).toEqual([["a", "partial"], ["a", "ok"], ["b", "partial"], ["b", "ok"], null]);
+		expect(await externalIds()).toEqual(["a1", "b1"]);
+	});
+
+	it.each([
+		["retryable", 15],
+		["needs_reauth", 24 * 60],
+		["fatal", 24 * 60],
+	] as const)("waits after a %s failure, without holding up other banks", async (kind, minutes) => {
+		await addConnection("a", { createdAt: "2026-01-01T00:00:00.000Z" });
+		await addConnection("b", { createdAt: "2026-01-02T00:00:00.000Z" });
+		const { provider } = scripted({ start: page("c1") });
+		const { getAccounts } = provider;
+		provider.getAccounts = async (token) => {
+			if (token === "a") {
+				throw new ProviderError(kind, "Failed.");
+			}
+			return getAccounts(token);
+		};
+		expect(await syncNext(context(provider))).toMatchObject({ connectionId: "a" });
+		expect(await nextIn("a")).toBe(minutes);
+		expect(await syncNext(context(provider))).toMatchObject({ connectionId: "b", status: "ok" });
+	});
+
+	it("moves on from a bank whose run was killed", async () => {
+		await addConnection("a", { createdAt: "2026-01-01T00:00:00.000Z" });
+		await addConnection("b", { createdAt: "2026-01-02T00:00:00.000Z" });
+		const { provider } = scripted({ start: page("c1") });
+		const killed: BankProvider = { ...provider, getAccounts: () => new Promise(() => {}) };
+		void syncNext(context(killed));
+		await vi.waitFor(async () => expect((await connection("a")).syncLockedUntil).not.toBeNull());
+		expect(await syncNext(context(provider, at(3)))).toMatchObject({ connectionId: "b" });
+		expect(await syncNext(context(provider, at(15)))).toMatchObject({ connectionId: "a" });
+	});
+
+	it("leaves a bank alone while the browser is syncing it", async () => {
+		await addConnection("bank", { syncLockedUntil: at(1).toISOString() });
+		expect(await syncNext(context(scripted({}).provider))).toBeNull();
+	});
+
+	it("keeps asking a new bank for its older history, but not for more than a day", async () => {
+		const recent = page("c1", { added: [transaction("t1")], historyPending: true });
+		const waiting = page("c1", { historyPending: true });
+		await addConnection("bank", NEW);
+		const { provider } = scripted({ start: recent, c1: waiting });
+		expect(await syncNext(context(provider))).toMatchObject({ status: "partial", added: 1 });
+		expect(await nextIn()).toBeNull();
+		expect(await syncNext(context(provider))).toMatchObject({ status: "partial", added: 0 });
+		expect(await nextIn()).toBe(15);
+		expect(await syncNext(context(provider, at(24 * 60)))).toMatchObject({ status: "ok" });
+		expect(await nextIn()).toBe(30 * 60);
+	});
+
+	it("asks a bank that isn't ready again soon, but not for more than a day", async () => {
+		const { provider } = scripted({ start: new ProviderError("not_ready", "Preparing.") });
+		await addConnection("bank", NEW);
+		await syncNext(context(provider));
+		expect(await nextIn()).toBe(15);
+		await syncNext(context(provider, at(24 * 60)));
+		expect(await nextIn()).toBe(30 * 60);
 	});
 });

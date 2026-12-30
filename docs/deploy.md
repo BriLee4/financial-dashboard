@@ -2,7 +2,7 @@
 
 There are two independent Workers built from the same code. Set up the demo first; it needs no secrets.
 
-**Use a separate, free Cloudflare account for each if you can.** Workers Free limits are per account: 100,000 requests and 5 million database rows read a day. Anyone can use those up on a public demo with a simple script, and in a shared account that would also stop the private app until midnight UTC, including its daily sync. A balance missed that day can't be recovered later. Sharing an account doesn't expose any bank data by itself.
+**Use a separate, free Cloudflare account for each if you can.** Workers Free limits are per account: 100,000 requests and 5 million database rows read a day. Anyone can use those up on a public demo with a simple script, and in a shared account that would also stop the private app until midnight UTC, including its scheduled syncs. A balance missed that day can't be recovered later. Sharing an account doesn't expose any bank data by itself.
 
 ## Demo
 

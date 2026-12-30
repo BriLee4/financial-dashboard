@@ -37,12 +37,17 @@ async function read(path: string, site: string, mode: AppEnv["APP_MODE"] = "priv
 	return response.status;
 }
 
-async function postSync(headers: Record<string, string>) {
+async function writeBudget(headers: Record<string, string>) {
 	return app.request(
-		"https://finance.example.com/api/sync",
+		"https://finance.example.com/api/budgets/dining",
 		{
-			method: "POST",
-			headers: { "Cf-Access-Jwt-Assertion": await accessToken(), ...headers },
+			method: "PUT",
+			headers: {
+				"Cf-Access-Jwt-Assertion": await accessToken(),
+				"Content-Type": "application/json",
+				...headers,
+			},
+			body: JSON.stringify({ amountCents: 100 }),
 		},
 		privateEnv,
 	);
@@ -145,7 +150,7 @@ describe("cross-site requests", () => {
 		],
 		["an unlabelled client", {}],
 	])("refuses writes from %s", async (_name, headers) => {
-		expect((await postSync(headers)).status).toBe(403);
+		expect((await writeBudget(headers)).status).toBe(403);
 	});
 
 	it("refuses private reads by other sites, but not links to the app", async () => {
@@ -160,7 +165,7 @@ describe("cross-site requests", () => {
 	});
 
 	it("allows writes from the app itself", async () => {
-		expect((await postSync({ "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
-		expect((await postSync({ Origin: "https://finance.example.com" })).status).toBe(200);
+		expect((await writeBudget({ "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
+		expect((await writeBudget({ Origin: "https://finance.example.com" })).status).toBe(200);
 	});
 });

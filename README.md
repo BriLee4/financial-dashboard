@@ -18,7 +18,7 @@ The same code is deployed twice:
 flowchart LR
     Browser["React app"] --> Access["Cloudflare Access<br/>(private app only)"]
     Access --> Worker["Hono API<br/>on a Worker"]
-    Cron["Daily schedule"] --> Worker
+    Cron["Schedule"] --> Worker
     Worker --> D1[("D1 database")]
     Worker --> Provider{"BankProvider"}
     Provider --> Plaid["Plaid"]
@@ -44,7 +44,7 @@ flowchart LR
 
 **The private app doesn't rely on Access alone.** The Worker verifies the signed Access token on every request, including static files, and checks the email address itself. Missing or wrong configuration means nothing is served. Bank tokens are encrypted with AES-GCM and tied to their own connection, so they can't be swapped between rows.
 
-**The free plan shapes the code.** Workers Free allows 10 ms of CPU per request, so totals are computed in SQL, rows are written as one JSON parameter per statement, and long imports are split across requests.
+**The free plan shapes the code.** Workers Free allows 10 ms of CPU per request, so totals are computed in SQL, rows are written as one JSON parameter per statement, and each bank syncs in its own run, a page or two at a time.
 
 ## Continuous integration
 
@@ -56,7 +56,7 @@ The private app is never deployed from GitHub, because the token for it would be
 
 - **D1 instead of Postgres:** one provider and no connection management, in exchange for SQLite's simpler types.
 - **Cloudflare Access instead of a login system:** far less security code to own, but supporting more users would mean adding accounts.
-- **A daily sync instead of Plaid webhooks:** no public endpoint into the private app, but new transactions can be up to a day old unless you sync by hand.
+- **A schedule instead of Plaid webhooks:** no public endpoint into the private app, but new transactions can take six hours longer to appear unless you sync by hand. [docs/bank-sync.md](docs/bank-sync.md) covers the limits and alternatives.
 - **US dollars only:** accounts in other currencies are listed but left out of totals.
 
 ## Running it
