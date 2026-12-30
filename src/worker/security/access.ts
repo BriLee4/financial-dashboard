@@ -69,18 +69,23 @@ export const requireAccess = createMiddleware<HonoEnv>(async (c, next) => {
 });
 
 /**
- * Access signs the user in with a cookie, so another site could make their browser send writes.
- * Browsers label every write with its origin; refuse those that aren't ours or aren't labelled.
+ * Access signs the user in with a cookie, which by default is also sent with requests that other
+ * sites make. Browsers label every write with its origin; refuse those that aren't ours or aren't
+ * labelled. Other sites can't see the answer to a read, but could time it: a search that finds
+ * nothing is quicker. So private reads are refused when they're labelled as another site's.
  */
 export const requireSameOrigin = createMiddleware<HonoEnv>(async (c, next) => {
-	if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
-		const site = c.req.header("Sec-Fetch-Site");
-		const sameOrigin = site
+	const site = c.req.header("Sec-Fetch-Site");
+	const isRead = ["GET", "HEAD", "OPTIONS"].includes(c.req.method);
+	const allowed = isRead
+		? c.env.APP_MODE === "demo" ||
+			!c.req.path.startsWith("/api/") ||
+			(site !== "cross-site" && site !== "same-site")
+		: site
 			? site === "same-origin"
 			: c.req.header("Origin") === new URL(c.req.url).origin;
-		if (!sameOrigin) {
-			throw new ApiError("forbidden", "Cross-site requests aren't allowed.");
-		}
+	if (!allowed) {
+		throw new ApiError("forbidden", "Cross-site requests aren't allowed.");
 	}
 	await next();
 });
