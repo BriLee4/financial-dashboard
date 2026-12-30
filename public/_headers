@@ -9,3 +9,12 @@
   Strict-Transport-Security: max-age=15552000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+
+# File names here change with their content. Not "immutable", because during a deployment a request can
+# get index.html in place of a file, and that mistake should correct itself.
+/assets/*
+  Cache-Control: max-age=3600, stale-while-revalidate=31536000
+
+# Blocks the first paint, and rarely changes.
+/theme.js
+  Cache-Control: max-age=3600, stale-while-revalidate=31536000
